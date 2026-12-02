@@ -6,7 +6,7 @@ Comptabilité automatique d'une micro-entreprise (vente de marchandises, BIC, fr
 | Besoin | Fonctionnement |
 |---|---|
 | Recettes / dépenses | Import mensuel de l'export CSV/OFX Banque Populaire (doublons ignorés), classement automatique par règles modifiables (le classement manuel crée une règle) |
-| Ventes | Synchronisation nocturne des commandes, remboursements et versements Shopify Payments (API Admin, lecture seule) ; rapprochement versement ↔ crédit bancaire |
+| Ventes | Import mensuel de l'export CSV des commandes Shopify (aucune config) ; option : synchronisation nocturne par API (commandes, remboursements, versements) avec rapprochement versement ↔ crédit bancaire |
 | Justificatifs | Dépôt de PDF dans l'app ; lecture par Gemini (ou heuristique) ; rattachement automatique à la dépense bancaire de même montant ; liste des dépenses sans justificatif |
 | TVA / URSSAF / impôts | CA encaissé, cotisations, CFP, taxe chambre, versement libératoire, seuils (plafond micro-BIC, franchise TVA), alertes d'échéance |
 | Bilans | PDF mensuel généré le 1er de chaque mois (mois précédent) et annuel le 1er janvier (année civile), rangés dans *Rapports* (visualisation + téléchargement) |

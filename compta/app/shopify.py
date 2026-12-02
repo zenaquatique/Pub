@@ -89,6 +89,9 @@ def store_order(con, o: dict):
     paid = paid or _d(o.get("processed_at") or o.get("created_at"))
     gross = round(float(o.get("total_price") or 0) * 100)
     cust = (o.get("customer") or {})
+    # Une commande déjà importée par CSV est remplacée par sa version API (pas de doublon).
+    con.execute("DELETE FROM orders WHERE id=? ", ("csv:" + str(o.get("name")),))
+    con.execute("DELETE FROM refunds WHERE id=?", ("csv:r:" + str(o.get("name")),))
     con.execute(
         "INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) "
         "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,"

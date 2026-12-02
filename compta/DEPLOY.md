@@ -46,14 +46,10 @@ Notez la clé de secours affichée.
 Ouvrez `https://compta.zen-aquatique.fr` : connexion avec email + mot de passe + code 2FA.
 Sur le téléphone : menu du navigateur → « Ajouter à l'écran d'accueil » (installe l'app).
 
-## 7. Shopify (lecture seule)
-Depuis 2026 Shopify ne permet plus de créer de jeton fixe dans l'admin : on passe par le **Dev Dashboard**.
-1. Allez sur https://dev.shopify.com/dashboard (connexion avec le compte propriétaire de la boutique) → **Créer une application**, nom « Compta ».
-2. Dans la version de l'app, section Accès : ajoutez uniquement `read_orders`, `read_all_orders`, `read_shopify_payments_payouts`, puis **Publier** la version.
-3. **Installer** l'app sur la boutique `s1aeuj-nn.myshopify.com`.
-4. Dans Paramètres de l'app, copiez l'**ID client** et le **Secret** dans `.env` → `SHOPIFY_CLIENT_ID` et `SHOPIFY_CLIENT_SECRET` (le jeton de 24 h est obtenu et renouvelé automatiquement).
-5. `docker compose up -d`, puis dans l'app : *Ventes Shopify → Synchroniser*.
-(Si vous avez déjà une ancienne app personnalisée avec un jeton `shpat_...`, mettez-le dans `SHOPIFY_ACCESS_TOKEN`.)
+## 7. Shopify
+**Méthode simple (recommandée, aucun réglage)** : une fois par mois, Admin Shopify → Commandes → Exporter → « Toutes les commandes » → CSV, puis déposez le fichier dans l'app (*Ventes Shopify → Importer*). Rien à configurer sur le serveur.
+
+*Option avancée (synchronisation automatique par API)* : créez une app dans https://dev.shopify.com/dashboard avec les accès `read_orders`, `read_all_orders`, `read_shopify_payments_payouts`, installez-la sur la boutique, puis renseignez `SHOPIFY_CLIENT_ID` et `SHOPIFY_CLIENT_SECRET` dans `.env` (ou `SHOPIFY_ACCESS_TOKEN` si vous avez un ancien jeton `shpat_...`). Les deux méthodes ne se doublent pas : une commande déjà importée en CSV est remplacée par sa version API.
 
 ## 7 bis. Gemini (lecture IA des justificatifs, gratuit)
 Créez une clé sur https://aistudio.google.com/apikey → `.env` → `GEMINI_API_KEY`. Sans clé, une lecture simplifiée est utilisée.

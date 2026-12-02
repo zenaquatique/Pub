@@ -10,6 +10,8 @@ log = logging.getLogger("compta.jobs")
 
 
 def sync_job():
+    if not shopify.configured():
+        return  # mode import CSV manuel : rien à synchroniser
     try:
         with db.db() as con:
             log.info("Synchro Shopify : %s", shopify.sync_all(con))

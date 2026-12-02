@@ -146,3 +146,43 @@ def test_login_flow(client):
     assert c.post("/api/bank/import", files={"file": ("e.csv", b"n'importe quoi", "text/csv")}).status_code == 422
     assert c.put("/api/settings", json={"evil": 1}).status_code == 400
     assert c.get("/").status_code == 200
+
+
+SHOPIFY_CSV = """Name,Email,Financial Status,Paid at,Fulfillment Status,Total,Refunded Amount,Created at,Lineitem name,Billing Name
+#1001,a@x.fr,paid,2026-01-10 14:32:11 +0100,fulfilled,120.00,0.00,2026-01-10 14:30:00 +0100,Filtre,Léa M
+#1001,,,,,,,,Pompe,
+#1002,b@x.fr,pending,,unfulfilled,50.00,0.00,2026-01-12 10:00:00 +0100,Plante,Paul
+#1003,c@x.fr,partially_refunded,2026-02-03 09:00:00 +0100,fulfilled,80.50,20.00,2026-02-03 08:59:00 +0100,Bocal,Sam
+#0999,d@x.fr,paid,2025-12-30 09:00:00 +0100,fulfilled,10.00,0.00,2025-12-30 08:59:00 +0100,Vieux,Zoe
+"""
+
+
+def test_shopify_csv_import(con):
+    from app import shopify_csv
+    orders = shopify_csv.parse_orders(SHOPIFY_CSV)
+    assert [o["name"] for o in orders] == ["#1001", "#1003", "#0999"]  # pending exclu, lignes d'articles fusionnées
+    res = shopify_csv.import_orders(con, orders)
+    assert res["added"] == 2 and res["skipped"] == 1  # 2025 ignoré
+    assert shopify_csv.import_orders(con, orders)["added"] == 0  # réimport : pas de doublon
+    assert fiscal.month_summary(con, 2026, 1)["ca"] == 12000
+    assert fiscal.month_summary(con, 2026, 2)["ca"] == 6050  # 80,50 - 20 remboursés
+
+
+def test_csv_then_api_no_double_count(con):
+    from app import shopify_csv
+    shopify_csv.import_orders(con, shopify_csv.parse_orders(SHOPIFY_CSV))
+    shopify.store_order(con, _order_api("#1001", "120.00", "2026-01-10"))
+    assert fiscal.month_summary(con, 2026, 1)["ca"] == 12000
+
+
+def _order_api(name, price, d):
+    return {"id": 555, "name": name, "total_price": price, "financial_status": "paid",
+            "created_at": d + "T10:00:00+01:00", "refunds": [], "customer": {}}
+
+
+def test_french_headers_and_bad_file():
+    from app import shopify_csv
+    fr = "Nom;Statut du paiement;Payé à;Total;Montant remboursé\n#5;paid;2026-03-01 10:00:00 +0100;42,50;0,00\n"
+    assert shopify_csv.parse_orders(fr)[0]["gross_cents"] == 4250
+    with pytest.raises(ValueError):
+        shopify_csv.parse_orders("a,b\n1,2\n")

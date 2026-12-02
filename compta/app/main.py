@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import bank, config, db, fiscal, jobs, receipts, reports, security, shopify
+from . import bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -311,6 +311,19 @@ def orders(month: str | None = None, uid: int = Auth):
         rows = con.execute(sql + " ORDER BY paid_date DESC, id DESC LIMIT 1000", args).fetchall()
         pay = [dict(p) for p in con.execute("SELECT * FROM payouts ORDER BY date DESC LIMIT 100")]
     return {"orders": [dict(r) for r in rows], "payouts": pay}
+
+
+@app.post("/api/shopify/import-csv")
+async def shopify_import_csv(file: UploadFile = File(...), uid: int = Auth):
+    raw = await file.read(MAX_BANK + 1)
+    if len(raw) > MAX_BANK:
+        raise HTTPException(413, "Fichier trop volumineux (10 Mo max).")
+    try:
+        orders_ = shopify_csv.parse_orders(bank.decode(raw))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    with db.db() as con:
+        return shopify_csv.import_orders(con, orders_)
 
 
 @app.post("/api/shopify/sync")

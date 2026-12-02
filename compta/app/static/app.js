@@ -152,8 +152,11 @@ async function pRec(el) {
 
 // ---------- Ventes Shopify ----------
 async function pVentes(el) {
-  el.innerHTML = `<div class="card"><div class="row">${monthPicker("vm")}<button class="pri" id="vs">Synchroniser Shopify</button></div>
-    ${ME.shopify_configured ? "" : '<p class="alert warning">Shopify non configuré : renseignez SHOPIFY_ACCESS_TOKEN dans le fichier .env du serveur.</p>'}<div id="vr"></div></div>
+  el.innerHTML = `<div class="card"><h2>Importer l'export des commandes Shopify (CSV)</h2>
+    <p class="mut">Une fois par mois : Admin Shopify → Commandes → Exporter → « Toutes les commandes » → CSV pour Excel. Déposez le fichier ici ; les commandes déjà importées sont mises à jour sans doublon.</p>
+    <input type="file" id="vf" accept=".csv,.txt"> <button class="pri" id="vi">Importer</button><div id="vr"></div>
+    ${ME.shopify_configured ? '<hr><button class="sec" id="vs">Synchroniser via l\'API Shopify</button>' : ""}</div>
+    <div class="card"><div class="row">${monthPicker("vm")}</div></div>
     <div class="card"><h2>Commandes</h2><div class="tw" id="vo"></div></div>
     <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
   const load = guard(async () => {
@@ -167,7 +170,13 @@ async function pVentes(el) {
       `<tr><td>${dfr(p.date)}</td><td class="n">${eur(p.amount_cents)}</td><td>${p.tx_id ? '<span class="tag good">rapproché</span>' : '<span class="tag bad">non retrouvé</span>'}</td></tr>`).join("") + "</table>";
   });
   $("#vm").onchange = load;
-  $("#vs").onclick = guard(async () => { $("#vs").disabled = true; try {
+  $("#vi").onclick = guard(async () => {
+    const f = $("#vf").files[0]; if (!f) return toast("Choisissez un fichier");
+    const fd = new FormData(); fd.append("file", f);
+    const r = await api("/shopify/import-csv", {method: "POST", body: fd});
+    $("#vr").innerHTML = `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant ${"l'historique"} ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier.</div>`; load();
+  });
+  if ($("#vs")) $("#vs").onclick = guard(async () => { $("#vs").disabled = true; try {
     const r = await api("/shopify/sync", {method: "POST"});
     $("#vr").innerHTML = `<div class="alert info">${r.orders} commande(s) synchronisée(s), ${r.payouts ?? 0} versement(s), ${r.matched} rapproché(s).${r.payouts_error ? " Versements : " + esc(r.payouts_error) : ""}</div>`; load();
   } finally { $("#vs").disabled = false; } });

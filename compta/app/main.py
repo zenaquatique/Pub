@@ -75,7 +75,7 @@ def me(uid: int = Auth):
     with db.db() as con:
         u = con.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()
     return {"email": u["email"], "company": config.COMPANY_NAME,
-            "shopify_configured": bool(config.SHOPIFY_ACCESS_TOKEN),
+            "shopify_configured": shopify.configured(),
             "gemini_configured": bool(config.GEMINI_API_KEY)}
 
 

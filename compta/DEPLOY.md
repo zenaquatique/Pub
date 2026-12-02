@@ -46,12 +46,14 @@ Notez la clé de secours affichée.
 Ouvrez `https://compta.zen-aquatique.fr` : connexion avec email + mot de passe + code 2FA.
 Sur le téléphone : menu du navigateur → « Ajouter à l'écran d'accueil » (installe l'app).
 
-## 7. Shopify (jeton d'accès, lecture seule)
-1. Admin Shopify → Paramètres → Applications et canaux de vente → **Développer des applications** → Créer une application.
-2. Configuration Admin API, cochez uniquement : `read_orders`, `read_all_orders`, `read_shopify_payments_payouts`.
-3. Installer l'application, copier le **jeton d'accès Admin API** (affiché une seule fois) dans `.env` → `SHOPIFY_ACCESS_TOKEN`.
-4. `docker compose up -d` pour recharger, puis dans l'app : *Ventes Shopify → Synchroniser*.
-   (`read_all_orders` peut nécessiter une demande d'accès dans « Accès aux données protégées » de l'app.)
+## 7. Shopify (lecture seule)
+Depuis 2026 Shopify ne permet plus de créer de jeton fixe dans l'admin : on passe par le **Dev Dashboard**.
+1. Allez sur https://dev.shopify.com/dashboard (connexion avec le compte propriétaire de la boutique) → **Créer une application**, nom « Compta ».
+2. Dans la version de l'app, section Accès : ajoutez uniquement `read_orders`, `read_all_orders`, `read_shopify_payments_payouts`, puis **Publier** la version.
+3. **Installer** l'app sur la boutique `s1aeuj-nn.myshopify.com`.
+4. Dans Paramètres de l'app, copiez l'**ID client** et le **Secret** dans `.env` → `SHOPIFY_CLIENT_ID` et `SHOPIFY_CLIENT_SECRET` (le jeton de 24 h est obtenu et renouvelé automatiquement).
+5. `docker compose up -d`, puis dans l'app : *Ventes Shopify → Synchroniser*.
+(Si vous avez déjà une ancienne app personnalisée avec un jeton `shpat_...`, mettez-le dans `SHOPIFY_ACCESS_TOKEN`.)
 
 ## 7 bis. Gemini (lecture IA des justificatifs, gratuit)
 Créez une clé sur https://aistudio.google.com/apikey → `.env` → `GEMINI_API_KEY`. Sans clé, une lecture simplifiée est utilisée.

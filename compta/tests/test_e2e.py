@@ -20,6 +20,9 @@ def fake_transport():
         if "gemini" in u or "generativelanguage" in u:
             body = {"supplier": "OVH SAS", "doc_date": "2026-01-07", "amount_ttc": 24.0, "category": "Logiciels et abonnements"}
             return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": json.dumps(body)}]}}]})
+        if "oauth/access_token" in u:
+            assert b"client_credentials" in req.content
+            return httpx.Response(200, json={"access_token": "shpat_test", "expires_in": 86399})
         assert req.headers.get("x-shopify-access-token") == "shpat_test"
         if "orders.json" in u:
             if "page_info=2" in u:
@@ -34,7 +37,9 @@ def fake_transport():
 
 def test_full_flow(monkeypatch):
     monkeypatch.setattr(config, "SHOPIFY_SHOP", "s1aeuj-nn.myshopify.com")
-    monkeypatch.setattr(config, "SHOPIFY_ACCESS_TOKEN", "shpat_test")
+    monkeypatch.setattr(config, "SHOPIFY_ACCESS_TOKEN", "")
+    monkeypatch.setattr(config, "SHOPIFY_CLIENT_ID", "cid")
+    monkeypatch.setattr(config, "SHOPIFY_CLIENT_SECRET", "sec")
     monkeypatch.setattr(config, "GEMINI_API_KEY", "fake")
     real_client, real_post = httpx.Client, httpx.post
     monkeypatch.setattr(httpx, "Client", lambda **kw: real_client(transport=fake_transport(), **kw))

@@ -1,5 +1,6 @@
 """Synchronisation Shopify (Admin REST API, lecture seule) + rapprochement des versements."""
 import re
+import time
 from datetime import date, datetime, timedelta
 
 import httpx
@@ -13,9 +14,39 @@ class ShopifyError(Exception):
     pass
 
 
+_tok = {"value": None, "exp": 0.0}
+
+
+def configured() -> bool:
+    return bool(config.SHOPIFY_SHOP and (config.SHOPIFY_ACCESS_TOKEN or
+                                         (config.SHOPIFY_CLIENT_ID and config.SHOPIFY_CLIENT_SECRET)))
+
+
+def get_token() -> str:
+    """Jeton fixe si fourni ; sinon jeton Dev Dashboard (client credentials, valable 24 h, renouvelé)."""
+    if config.SHOPIFY_ACCESS_TOKEN:
+        return config.SHOPIFY_ACCESS_TOKEN
+    if not configured():
+        raise ShopifyError("Shopify non configuré (SHOPIFY_SHOP + SHOPIFY_CLIENT_ID/SHOPIFY_CLIENT_SECRET).")
+    if _tok["value"] and time.time() < _tok["exp"]:
+        return _tok["value"]
+    r = httpx.post(f"https://{config.SHOPIFY_SHOP}/admin/oauth/access_token", timeout=30,
+                   data={"grant_type": "client_credentials", "client_id": config.SHOPIFY_CLIENT_ID,
+                         "client_secret": config.SHOPIFY_CLIENT_SECRET})
+    if r.status_code != 200:
+        raise ShopifyError(f"Shopify a refusé l'identifiant/secret ({r.status_code}) : app non installée sur la boutique ?")
+    j = r.json()
+    _tok["value"], _tok["exp"] = j["access_token"], time.time() + int(j.get("expires_in", 86400)) - 600
+    return _tok["value"]
+
+
+def _client() -> httpx.Client:
+    return httpx.Client(headers={"X-Shopify-Access-Token": get_token()}, timeout=60)
+
+
 def _base() -> str:
-    if not config.SHOPIFY_SHOP or not config.SHOPIFY_ACCESS_TOKEN:
-        raise ShopifyError("Shopify non configuré (SHOPIFY_SHOP / SHOPIFY_ACCESS_TOKEN).")
+    if not configured():
+        raise ShopifyError("Shopify non configuré.")
     return f"https://{config.SHOPIFY_SHOP}/admin/api/{API_VERSION}"
 
 
@@ -80,7 +111,7 @@ def store_order(con, o: dict):
 def sync_orders(con, since: str | None = None) -> int:
     since = since or config.HISTORY_START
     n = 0
-    with httpx.Client(headers={"X-Shopify-Access-Token": config.SHOPIFY_ACCESS_TOKEN}, timeout=60) as c:
+    with _client() as c:
         params = {"status": "any", "limit": 250, "updated_at_min": f"{since}T00:00:00+01:00",
                   "fields": "id,name,created_at,processed_at,total_price,financial_status,"
                             "cancelled_at,test,customer,refunds,transactions"}
@@ -93,7 +124,7 @@ def sync_orders(con, since: str | None = None) -> int:
 def sync_payouts(con, since: str | None = None) -> int:
     since = since or config.HISTORY_START
     n = 0
-    with httpx.Client(headers={"X-Shopify-Access-Token": config.SHOPIFY_ACCESS_TOKEN}, timeout=60) as c:
+    with _client() as c:
         for p in _paginate(c, _base() + "/shopify_payments/payouts.json",
                            {"date_min": since, "limit": 250}, "payouts"):
             con.execute(

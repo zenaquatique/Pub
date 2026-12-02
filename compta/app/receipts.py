@@ -63,12 +63,16 @@ def gemini_parse(raw: bytes, text: str) -> dict | None:
         parts.append({"inline_data": {"mime_type": "application/pdf",
                                       "data": base64.b64encode(raw).decode()}})
     try:
-        r = httpx.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{config.GEMINI_MODEL}:generateContent",
-            headers={"x-goog-api-key": config.GEMINI_API_KEY},
-            json={"contents": [{"parts": parts}],
-                  "generationConfig": {"responseMimeType": "application/json", "temperature": 0}},
-            timeout=60)
+        for attempt in range(3):  # 503 = surcharge temporaire côté Google
+            r = httpx.post(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{config.GEMINI_MODEL}:generateContent",
+                headers={"x-goog-api-key": config.GEMINI_API_KEY},
+                json={"contents": [{"parts": parts}],
+                      "generationConfig": {"responseMimeType": "application/json", "temperature": 0}},
+                timeout=60)
+            if r.status_code not in (429, 503) or attempt == 2:
+                break
+            time.sleep(2 * (attempt + 1))
         r.raise_for_status()
         j = json.loads(r.json()["candidates"][0]["content"]["parts"][0]["text"])
         amt = j.get("amount_ttc")

@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import re
+import logging
 import uuid
 from datetime import date, datetime
 
@@ -12,6 +13,7 @@ from pypdf import PdfReader
 
 from . import bank, config
 
+log = logging.getLogger("compta.receipts")
 CATEGORIES = ["Achats de marchandises", "Achats de materiel", "Frais d'expedition",
               "Logiciels et abonnements", "Publicite", "Frais bancaires",
               "Deplacements", "Fournitures", "Autre"]
@@ -75,7 +77,8 @@ def gemini_parse(raw: bytes, text: str) -> dict | None:
         cat = j.get("category") if j.get("category") in CATEGORIES else "Autre"
         return {"supplier": str(j.get("supplier") or "")[:80], "doc_date": d,
                 "amount_cents": round(float(amt) * 100) if amt is not None else None, "category": cat}
-    except Exception:
+    except Exception as e:
+        log.warning("Lecture Gemini impossible, repli sur l'heuristique : %s", e)
         return None
 
 

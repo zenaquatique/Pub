@@ -36,6 +36,7 @@ chmod 600 .env
 
 ## 6. Démarrer
 ```bash
+mkdir -p data && chown -R 1000:1000 data   # le conteneur tourne en utilisateur 1000 (sinon : Permission denied)
 docker compose up -d --build
 docker compose exec app python create_user.py
 ```
@@ -69,6 +70,7 @@ cd /opt/pub && git pull && cd compta && docker compose up -d --build
 ```
 
 ## Dépannage
+- `Permission denied` au démarrage : `chown -R 1000:1000 data` puis `docker compose restart app`.
 - Voir les journaux : `docker compose logs -f app`
 - Le certificat HTTPS échoue : vérifiez que le DNS pointe bien vers le serveur et que les ports 80/443 sont ouverts.
 - Mot de passe ou 2FA perdu : `docker compose exec app python -c "from app import db;c=db.connect();c.execute('DELETE FROM users');c.commit()"` puis relancer `create_user.py`.

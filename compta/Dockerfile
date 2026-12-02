@@ -1,7 +1,6 @@
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 TZ=Europe/Paris
-RUN apt-get update && apt-get install -y --no-install-recommends tzdata && rm -rf /var/lib/apt/lists/* \
-    && useradd -m -u 1000 compta
+RUN useradd -m -u 1000 compta
 WORKDIR /srv
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

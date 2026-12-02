@@ -1,0 +1,221 @@
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const eur = c => (c / 100).toLocaleString("fr-FR", {style: "currency", currency: "EUR"});
+const dfr = d => d ? d.split("-").reverse().join("/") : "";
+const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+let ME = null, MONTH = new Date().toISOString().slice(0, 7);
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.className = "show"; setTimeout(() => t.className = "", 3500); }
+
+async function api(path, opts = {}) {
+  if (opts.json) { opts.body = JSON.stringify(opts.json); opts.headers = {"Content-Type": "application/json"}; }
+  const r = await fetch("/api" + path, {credentials: "same-origin", ...opts});
+  if (r.status === 401 && path !== "/login" && path !== "/me") { ME = null; render(); throw new Error("Session expirée"); }
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch {} throw new Error(m); }
+  return r.json();
+}
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+
+// ---------- Navigation ----------
+const PAGES = {dash: ["Tableau de bord", pDash], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+  ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
+function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
+window.addEventListener("hashchange", render);
+
+async function render() {
+  const root = $("#app");
+  if (!ME) { try { ME = await api("/me"); } catch { return loginView(root); } }
+  const cur = page();
+  root.innerHTML = `<header><h1>💧 ${esc(ME.company)} · Compta</h1><button id="out">Quitter</button></header>
+    <nav>${Object.entries(PAGES).map(([k, [t]]) => `<a href="#${k}" class="${k === cur ? "on" : ""}">${t}</a>`).join("")}</nav>
+    <main id="main">Chargement…</main>`;
+  $("#out").onclick = guard(async () => { await api("/logout", {method: "POST"}); ME = null; render(); });
+  guard(PAGES[cur][1])($("#main"));
+}
+
+function loginView(root) {
+  root.innerHTML = `<div class="login"><h2>💧 Compta ZenAquatique</h2><div class="card">
+    <label>Email</label><input id="em" type="email" autocomplete="username">
+    <label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
+    <label>Code 2FA (6 chiffres)</label><input id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+    <p><button class="pri" id="go" style="width:100%">Se connecter</button></p></div></div>`;
+  const go = guard(async () => {
+    await api("/login", {method: "POST", json: {email: $("#em").value, password: $("#pw").value, code: $("#cd").value}});
+    ME = null; render();
+  });
+  $("#go").onclick = go; $("#cd").onkeydown = e => e.key === "Enter" && go();
+}
+
+const monthPicker = (id) => `<input type="month" id="${id}" value="${MONTH}" style="max-width:11rem">`;
+
+// ---------- Tableau de bord ----------
+async function pDash(el) {
+  const d = await api("/dashboard"), m = d.month, y = d.year;
+  const mx = Math.max(1, ...y.months.map(x => x.ca));
+  const bars = y.months.map((x, i) => `<g><rect x="${i * 30 + 4}" y="${90 - x.ca / mx * 80}" width="22" height="${x.ca / mx * 80}" rx="3" fill="#0b6e8a"/>
+    <text x="${i * 30 + 15}" y="104" font-size="8" text-anchor="middle" fill="#6a7c84">${MOIS[i].slice(0, 3)}</text></g>`).join("");
+  const pct = Math.min(100, y.ca / y.plafond * 100), pt = Math.min(100, y.ca / y.seuil_tva * 100);
+  el.innerHTML = `
+  ${d.alerts.map(a => `<div class="alert ${a.level}">${esc(a.text)}
+     ${a.declare_key ? `<button class="sec" data-dk="${a.declare_key}">Marquer comme déclaré</button>` : ""}</div>`).join("")}
+  <div class="grid">
+    <div class="card kpi"><div class="l">CA ${MOIS[new Date(d.today).getMonth()]}</div><div class="v">${eur(m.ca)}</div><div class="l">${m.shop_orders} commande(s) Shopify</div></div>
+    <div class="card kpi"><div class="l">À payer URSSAF + impôt (mois)</div><div class="v">${eur(m.prelevements_total)}</div></div>
+    <div class="card kpi"><div class="l">CA ${new Date(d.today).getFullYear()}</div><div class="v">${eur(y.ca)}</div></div>
+    <div class="card kpi"><div class="l">Résultat indicatif (année)</div><div class="v ${y.indicative_result < 0 ? "neg" : "pos"}">${eur(y.indicative_result)}</div></div>
+  </div>
+  <div class="card"><h2>CA mensuel</h2><svg viewBox="0 0 364 110" width="100%">${bars}</svg></div>
+  <div class="card"><h2>Seuils de l'année</h2>
+    <div class="row mut">Plafond micro-BIC ${eur(y.plafond)} — ${pct.toFixed(1)} %</div><div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="row mut" style="margin-top:.6rem">Franchise de TVA ${eur(y.seuil_tva)} — ${pt.toFixed(1)} %</div><div class="bar"><i style="width:${pt}%"></i></div></div>`;
+  el.querySelectorAll("[data-dk]").forEach(b => b.onclick = guard(async () => {
+    await api("/declare", {method: "POST", json: {key: b.dataset.dk}}); toast("Noté"); render(); }));
+}
+
+// ---------- Banque ----------
+async function pTx(el) {
+  el.innerHTML = `<div class="card"><h2>Importer l'export Banque Populaire (CSV ou OFX)</h2>
+    <p class="mut">Une fois par mois : exportez les opérations depuis votre espace en ligne, puis déposez le fichier ici. Les doublons sont ignorés.</p>
+    <input type="file" id="bf" accept=".csv,.ofx,.qfx,.txt"> <button class="pri" id="bi">Importer</button><div id="bres"></div></div>
+    <div class="card"><div class="row">${monthPicker("tm")}<input id="tq" placeholder="Rechercher…" style="flex:1">
+      <label style="margin:0"><input type="checkbox" id="tu"> À classer</label></div><div class="tw" id="tl"></div></div>`;
+  $("#bi").onclick = guard(async () => {
+    const f = $("#bf").files[0]; if (!f) return toast("Choisissez un fichier");
+    const fd = new FormData(); fd.append("file", f);
+    const r = await api("/bank/import", {method: "POST", body: fd});
+    $("#bres").innerHTML = `<div class="alert info">${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`;
+    load();
+  });
+  const cats = (await api("/dashboard")).categories;
+  const load = guard(async () => {
+    MONTH = $("#tm").value || MONTH;
+    const q = new URLSearchParams({month: $("#tm").value, q: $("#tq").value, only_unclassified: $("#tu").checked});
+    if (!$("#tm").value) q.delete("month");
+    const rows = await api("/transactions?" + q);
+    $("#tl").innerHTML = `<table><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Type</th><th class="n">Montant</th><th>PJ</th></tr>` +
+      rows.map(t => `<tr><td>${dfr(t.date)}</td><td>${esc(t.label)}</td>
+      <td><input list="cl" value="${esc(t.category)}" data-id="${t.id}" data-f="category" size="16"></td>
+      <td><select data-id="${t.id}" data-f="kind">${["recette","depense","payout","ignore"].map(k => `<option ${k === t.kind ? "selected" : ""}>${k}</option>`).join("")}</select></td>
+      <td class="n ${t.amount_cents < 0 ? "neg" : "pos"}">${eur(t.amount_cents)}</td>
+      <td>${t.receipts ? '<span class="tag good">✓</span>' : (t.amount_cents < 0 ? '<span class="tag bad">manque</span>' : "")}</td></tr>`).join("") +
+      `</table><datalist id="cl">${[...new Set([...cats, "A classer", "Cotisations URSSAF", "Impots", "Versement Shopify", "Prelevement personnel"])].map(c => `<option>${esc(c)}</option>`).join("")}</datalist>`;
+    $("#tl").querySelectorAll("[data-id]").forEach(i => i.onchange = guard(async () => {
+      await api("/transactions/" + i.dataset.id, {method: "PATCH", json: {[i.dataset.f]: i.value, learn: i.dataset.f === "category"}});
+      toast("Enregistré");
+    }));
+  });
+  $("#tm").onchange = load; $("#tq").oninput = load; $("#tu").onchange = load; load();
+}
+
+// ---------- Justificatifs ----------
+async function pRec(el) {
+  el.innerHTML = `<div class="card"><h2>Ajouter des justificatifs (PDF)</h2>
+    <div class="drop" id="dz">Glissez vos PDF ici ou <input type="file" id="rf" accept="application/pdf" multiple></div>
+    <p><button class="pri" id="ru">Envoyer</button></p><div id="rres"></div>
+    <p class="mut">${ME.gemini_configured ? "Lecture automatique par IA activée." : "Lecture IA non configurée : lecture simplifiée (vérifiez les montants)."}</p></div>
+    <div class="card"><h2>Justificatifs</h2><div class="tw" id="rl"></div></div>`;
+  const dz = $("#dz");
+  dz.ondragover = e => e.preventDefault();
+  dz.ondrop = e => { e.preventDefault(); $("#rf").files = e.dataTransfer.files; };
+  $("#ru").onclick = guard(async () => {
+    const fs = $("#rf").files; if (!fs.length) return toast("Choisissez au moins un PDF");
+    const fd = new FormData(); [...fs].forEach(f => fd.append("files", f));
+    $("#ru").disabled = true;
+    try {
+      const res = await api("/receipts", {method: "POST", body: fd});
+      $("#rres").innerHTML = res.map(r => r.error ? `<div class="alert danger">${esc(r.filename)} : ${esc(r.error)}</div>`
+        : `<div class="alert info">${esc(r.filename)} → ${esc(r.supplier)} · ${r.amount_cents != null ? eur(r.amount_cents) : "montant ?"} · ${r.tx_id ? "rattaché à une dépense ✓" : "pas encore rattaché"}</div>`).join("");
+      $("#rf").value = ""; load();
+    } finally { $("#ru").disabled = false; }
+  });
+  const load = guard(async () => {
+    const rows = await api("/receipts");
+    $("#rl").innerHTML = rows.length ? `<table><tr><th>Date</th><th>Fournisseur</th><th>Catégorie</th><th class="n">Montant</th><th>Banque</th><th></th></tr>` +
+      rows.map(r => `<tr><td>${dfr(r.doc_date)}</td><td>${esc(r.supplier)}</td><td>${esc(r.category)}</td>
+      <td class="n">${r.amount_cents != null ? eur(r.amount_cents) : "?"}</td>
+      <td>${r.tx_id ? `<span class="tag good">${dfr(r.tx_date)} ${esc((r.tx_label || "").slice(0, 25))}</span>` : '<span class="tag bad">non rattaché</span>'}</td>
+      <td><a href="/api/receipts/${r.id}/file" target="_blank">Voir</a> · <a href="#" data-e="${r.id}">Corriger</a> · <a href="#" data-d="${r.id}">Suppr.</a></td></tr>`).join("") + "</table>"
+      : '<p class="mut">Aucun justificatif.</p>';
+    $("#rl").querySelectorAll("[data-d]").forEach(a => a.onclick = guard(async e => { e.preventDefault();
+      if (confirm("Supprimer ce justificatif ?")) { await api("/receipts/" + a.dataset.d, {method: "DELETE"}); load(); } }));
+    $("#rl").querySelectorAll("[data-e]").forEach(a => a.onclick = guard(async e => { e.preventDefault();
+      const r = rows.find(x => x.id == a.dataset.e);
+      const sup = prompt("Fournisseur", r.supplier); if (sup === null) return;
+      const amt = prompt("Montant TTC (€)", r.amount_cents != null ? r.amount_cents / 100 : ""); if (amt === null) return;
+      const dt = prompt("Date (AAAA-MM-JJ)", r.doc_date || ""); if (dt === null) return;
+      await api("/receipts/" + r.id, {method: "PATCH", json: {supplier: sup, amount_cents: Math.round(parseFloat(amt.replace(",", ".")) * 100), doc_date: dt || null, unlink: true}});
+      await api("/receipts/" + r.id, {method: "PATCH", json: {}}); load(); }));
+  });
+  load();
+}
+
+// ---------- Ventes Shopify ----------
+async function pVentes(el) {
+  el.innerHTML = `<div class="card"><div class="row">${monthPicker("vm")}<button class="pri" id="vs">Synchroniser Shopify</button></div>
+    ${ME.shopify_configured ? "" : '<p class="alert warning">Shopify non configuré : renseignez SHOPIFY_ACCESS_TOKEN dans le fichier .env du serveur.</p>'}<div id="vr"></div></div>
+    <div class="card"><h2>Commandes</h2><div class="tw" id="vo"></div></div>
+    <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
+  const load = guard(async () => {
+    MONTH = $("#vm").value || MONTH;
+    const r = await api("/orders?month=" + $("#vm").value);
+    const tot = r.orders.reduce((s, o) => s + o.gross_cents - o.refunded_cents, 0);
+    $("#vo").innerHTML = `<table><tr><th>Date</th><th>Commande</th><th>Client</th><th class="n">Montant</th><th class="n">Remb.</th></tr>` +
+      r.orders.map(o => `<tr><td>${dfr(o.paid_date)}</td><td>${esc(o.name)}</td><td>${esc(o.customer)}</td><td class="n">${eur(o.gross_cents)}</td><td class="n">${o.refunded_cents ? eur(o.refunded_cents) : ""}</td></tr>`).join("") +
+      `<tr><th colspan="3">Total net</th><th class="n" colspan="2">${eur(tot)}</th></tr></table>`;
+    $("#vp").innerHTML = `<table><tr><th>Date</th><th class="n">Montant</th><th>Banque</th></tr>` + r.payouts.map(p =>
+      `<tr><td>${dfr(p.date)}</td><td class="n">${eur(p.amount_cents)}</td><td>${p.tx_id ? '<span class="tag good">rapproché</span>' : '<span class="tag bad">non retrouvé</span>'}</td></tr>`).join("") + "</table>";
+  });
+  $("#vm").onchange = load;
+  $("#vs").onclick = guard(async () => { $("#vs").disabled = true; try {
+    const r = await api("/shopify/sync", {method: "POST"});
+    $("#vr").innerHTML = `<div class="alert info">${r.orders} commande(s) synchronisée(s), ${r.payouts ?? 0} versement(s), ${r.matched} rapproché(s).${r.payouts_error ? " Versements : " + esc(r.payouts_error) : ""}</div>`; load();
+  } finally { $("#vs").disabled = false; } });
+  load();
+}
+
+// ---------- Rapports ----------
+async function pRap(el) {
+  const y = new Date().getFullYear();
+  el.innerHTML = `<div class="card"><h2>Générer un bilan</h2><div class="row">
+    <select id="gk"><option value="mensuel">Mensuel</option><option value="annuel">Annuel</option></select>
+    <input type="month" id="gp" value="${MONTH}"><button class="pri" id="gg">Générer</button></div>
+    <p class="mut">Les bilans sont créés automatiquement le 1er de chaque mois (mois précédent) et le 1er janvier (année précédente).</p></div>
+    <div class="card"><h2>Bilans disponibles</h2><div id="rl"></div></div>`;
+  $("#gk").onchange = () => { $("#gp").type = $("#gk").value === "annuel" ? "number" : "month";
+    $("#gp").value = $("#gk").value === "annuel" ? y : MONTH; };
+  const load = guard(async () => {
+    const rows = await api("/reports");
+    $("#rl").innerHTML = rows.length ? `<table><tr><th>Période</th><th>Type</th><th>Créé le</th><th></th></tr>` + rows.map(r => `
+      <tr><td>${esc(r.period)}</td><td>${esc(r.kind)}</td><td>${esc(r.created_at.slice(0, 16))}</td>
+      <td><a href="/api/reports/${r.id}/download?inline=true" target="_blank">Voir</a> · <a href="/api/reports/${r.id}/download">Télécharger</a></td></tr>`).join("") + "</table>"
+      : '<p class="mut">Aucun bilan pour le moment.</p>';
+  });
+  $("#gg").onclick = guard(async () => { await api("/reports/generate", {method: "POST", json: {kind: $("#gk").value, period: String($("#gp").value)}}); toast("Bilan généré"); load(); });
+  load();
+}
+
+// ---------- Réglages ----------
+const LAB = {cotisation_rate: "Cotisations sociales (% du CA)", cfp_rate: "Formation professionnelle (%)", cci_rate: "Taxe chambre (%)",
+  liberatoire_enabled: "Versement libératoire (1 = oui, 0 = non)", liberatoire_rate: "Taux libératoire (%)", abattement: "Abattement BIC (%)",
+  plafond_ca: "Plafond CA micro-BIC (€)", seuil_tva: "Seuil franchise TVA (€)", seuil_tva_majore: "Seuil TVA majoré (€)"};
+async function pSet(el) {
+  const s = await api("/settings"), rules = await api("/rules");
+  el.innerHTML = `<div class="card"><h2>Taux et seuils</h2><p class="mut">À vérifier chaque année sur autoentrepreneur.urssaf.fr (valeurs par défaut : vente de marchandises).</p>
+    ${Object.entries(LAB).map(([k, t]) => `<label>${t}</label><input data-k="${k}" value="${esc(s[k])}">`).join("")}
+    <label>Fréquence de déclaration URSSAF</label><select data-k="urssaf_frequency"><option value="monthly" ${s.urssaf_frequency === "monthly" ? "selected" : ""}>Mensuelle</option><option value="quarterly" ${s.urssaf_frequency === "quarterly" ? "selected" : ""}>Trimestrielle</option></select>
+    <p><button class="pri" id="ss">Enregistrer</button></p></div>
+    <div class="card"><h2>Règles de classement automatique</h2>
+    <div class="row"><input id="rk" placeholder="Mot-clé du libellé"><input id="rc" placeholder="Catégorie">
+      <select id="rt"><option>depense</option><option>recette</option><option>payout</option><option>ignore</option></select><button class="pri" id="ra">Ajouter</button></div>
+    <div class="tw"><table>${rules.map(r => `<tr><td>${esc(r.keyword)}</td><td>${esc(r.category)}</td><td>${esc(r.kind)}</td><td><a href="#" data-r="${r.id}">Suppr.</a></td></tr>`).join("")}</table></div></div>
+    <div class="card"><h2>Compte</h2><p class="mut">Connecté : ${esc(ME.email)}. Shopify : ${ME.shopify_configured ? "configuré" : "non configuré"}. Gemini : ${ME.gemini_configured ? "configuré" : "non configuré"}.</p></div>`;
+  $("#ss").onclick = guard(async () => { const o = {}; el.querySelectorAll("[data-k]").forEach(i => o[i.dataset.k] = i.value);
+    await api("/settings", {method: "PUT", json: o}); toast("Réglages enregistrés"); });
+  $("#ra").onclick = guard(async () => { const r = await api("/rules", {method: "POST", json: {keyword: $("#rk").value, category: $("#rc").value, kind: $("#rt").value}});
+    toast(r.reclassified + " transaction(s) reclassée(s)"); pSet(el); });
+  el.querySelectorAll("[data-r]").forEach(a => a.onclick = guard(async e => { e.preventDefault(); await api("/rules/" + a.dataset.r, {method: "DELETE"}); pSet(el); }));
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+render();

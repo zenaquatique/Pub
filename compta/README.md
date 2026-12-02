@@ -1,0 +1,27 @@
+# Compta ZenAquatique
+
+Comptabilité automatique d'une micro-entreprise (vente de marchandises, BIC, franchise de TVA, versement libératoire, déclaration URSSAF mensuelle).
+
+## Ce que fait le système
+| Besoin | Fonctionnement |
+|---|---|
+| Recettes / dépenses | Import mensuel de l'export CSV/OFX Banque Populaire (doublons ignorés), classement automatique par règles modifiables (le classement manuel crée une règle) |
+| Ventes | Synchronisation nocturne des commandes, remboursements et versements Shopify Payments (API Admin, lecture seule) ; rapprochement versement ↔ crédit bancaire |
+| Justificatifs | Dépôt de PDF dans l'app ; lecture par Gemini (ou heuristique) ; rattachement automatique à la dépense bancaire de même montant ; liste des dépenses sans justificatif |
+| TVA / URSSAF / impôts | CA encaissé, cotisations, CFP, taxe chambre, versement libératoire, seuils (plafond micro-BIC, franchise TVA), alertes d'échéance |
+| Bilans | PDF mensuel généré le 1er de chaque mois (mois précédent) et annuel le 1er janvier (année civile), rangés dans *Rapports* (visualisation + téléchargement) |
+| Accès | PWA responsive (téléphone + PC), connexion email + mot de passe + 2FA |
+
+## Règles de calcul
+CA = ventes Shopify encaissées (TTC = HT, pas de TVA) − remboursements (à leur date) + autres recettes bancaires. Les versements Shopify ne sont **jamais** comptés comme CA (c'est le virement des mêmes commandes) : seul le brut des commandes compte, car les frais Shopify ne sont pas déductibles en micro.
+Les taux/seuils (Réglages) sont des valeurs par défaut **à vérifier chaque année** sur autoentrepreneur.urssaf.fr.
+Les bilans sont des synthèses de gestion indicatives, pas des déclarations officielles.
+
+## Développement
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pytest -q
+DATA_DIR=./data COOKIE_SECURE=0 .venv/bin/python create_user.py
+DATA_DIR=./data COOKIE_SECURE=0 .venv/bin/uvicorn app.main:app --reload
+```
+Déploiement : voir [DEPLOY.md](DEPLOY.md).

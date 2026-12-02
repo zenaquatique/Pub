@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AquaCompta — Agent comptable</title>
+<meta name="theme-color" content="#0e7490">
+<link rel="stylesheet" href="../css/style.css">
+<style>
+  .kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin:.5rem 0}
+  .kpi{background:#f1f5f9;border-radius:8px;padding:.6rem;text-align:center}
+  .kpi b{display:block;font-size:1.15rem}
+  table{width:100%;border-collapse:collapse;font-size:.9rem}
+  td,th{padding:.3rem .4rem;border-bottom:1px solid #e2e8f0;text-align:left}
+  .recette{color:#15803d}.depense{color:#b91c1c}
+  .num{text-align:right;white-space:nowrap}
+  #chatLog{max-height:45vh;overflow:auto}
+</style>
+</head>
+<body>
+<header class="topbar"><div class="brand"><span aria-hidden="true">💧</span> <span class="brand-name">AquaCompta</span></div>
+  <div class="topbar-actions"><a class="btn btn-ghost" href="../">AquaRappel</a></div></header>
+<main class="wrap">
+  <section id="authNeeded" class="card" hidden>
+    <p>Connecte-toi d'abord dans <a href="../">AquaRappel</a> (même compte), puis reviens ici.</p>
+  </section>
+  <section id="app" hidden>
+    <div class="card">
+      <div class="kpis">
+        <div class="kpi">Recettes<b id="kRec">–</b></div>
+        <div class="kpi">Dépenses<b id="kDep">–</b></div>
+        <div class="kpi">Résultat<b id="kRes">–</b></div>
+      </div>
+      <label class="small muted">Mois <input type="month" id="month"></label>
+      <button id="exportBtn" class="btn btn-ghost">Export CSV</button>
+    </div>
+    <div class="card">
+      <div id="chatLog" class="chat-log"></div>
+      <form id="chatForm" class="chat-form">
+        <input id="chatInput" placeholder="Ex : facturé 450 € à M. Durand, ou j'ai payé 62 € de carburant" autocomplete="off">
+        <input id="fileInput" type="file" accept="image/*,application/pdf" hidden>
+        <button type="button" id="attachBtn" class="btn btn-ghost" title="Photo de facture">📎</button>
+        <button class="btn" type="submit">Envoyer</button>
+      </form>
+      <p id="attachInfo" class="small muted" hidden></p>
+    </div>
+    <div class="card"><table><thead><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th class="num">Montant</th></tr></thead><tbody id="rows"></tbody></table></div>
+  </section>
+</main>
+<script src="../js/vendor/supabase.js"></script>
+<script src="../js/config.js"></script>
+<script src="compta.js"></script>
+</body>
+</html>

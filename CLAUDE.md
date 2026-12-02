@@ -33,6 +33,7 @@ This repository is Owen's Obsidian vault (business notes for ZenAquatique) plus 
   repo's CI (there isn't one). VAPID keys for Web Push: the public one lives
   in `docs/js/config.js` (safe, public by design); the private one is a
   Supabase Edge Function secret only — never commit it to this repo.
+- **AquaCompta** (`docs/compta/` + `supabase/functions/compta-agent/` + `supabase/migration_003_compta.sql`) — agent IA comptable (micro-entreprise) : Gemini + function calling écrit dans la table `transactions` (RLS), accepte texte ou photo/PDF de facture. Partage la session Supabase d'AquaRappel (même origine).
 - Everything else (`Contexte/`, `Projets/`, `Calendrier Publication/`, `Mémoire Agent/`, `Scripts/`, `Analyse Marché/`, `Références/`) is Markdown notes, not code.
 
 Update this file as the project grows to document build commands, test runners, and architecture decisions.

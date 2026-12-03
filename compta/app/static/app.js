@@ -4,6 +4,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const eur = c => (c / 100).toLocaleString("fr-FR", {style: "currency", currency: "EUR"});
 const dfr = d => d ? d.split("-").reverse().join("/") : "";
 const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+let YEAR = new Date().getFullYear();
 let ME = null, MONTH = new Date().toISOString().slice(0, 7);
 
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.className = "show"; setTimeout(() => t.className = "", 3500); }
@@ -18,7 +19,7 @@ async function api(path, opts = {}) {
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // ---------- Navigation ----------
-const PAGES = {dash: ["Tableau de bord", pDash], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], urssaf: ["URSSAF", pUrssaf], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
@@ -47,13 +48,15 @@ function loginView(root) {
   $("#go").onclick = go; $("#cd").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
 }
 
+const yearPicker = () => `<select id="yp">${[0,1,2,3].map(i => new Date().getFullYear() - i).map(v => `<option ${v === YEAR ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+const bindYear = (el, fn) => { const s = el.querySelector("#yp"); if (s) s.onchange = () => { YEAR = +s.value; fn(el); }; };
 const monthPicker = (id) => `<input type="month" id="${id}" value="${MONTH}" style="max-width:11rem">`;
 
 // ---------- Tableau de bord ----------
 async function pDash(el) {
-  const d = await api("/dashboard"), m = d.month, y = d.year;
+  const d = await api("/dashboard?year=" + YEAR), m = d.month, y = d.year;
   const MC = ["jan","fév","mar","avr","mai","juin","juil","août","sep","oct","nov","déc"];
-  const curM = new Date(d.today).getMonth();
+  const isCur = YEAR === new Date(d.today).getFullYear(), curM = isCur ? new Date(d.today).getMonth() : 11;
   const series = [["CA", "#0b6e8a", x => x.ca], ["Charges", "#d97706", x => x.operating_expenses],
     ["Cotisations + impôt", "#7c3aed", x => x.prelevements_total], ["Bénéfice", "#16a34a", x => x.indicative_result]];
   const vals = series.flatMap(([, , f]) => y.months.slice(0, curM + 1).map(f));
@@ -67,7 +70,7 @@ async function pDash(el) {
   const chart = `<svg viewBox="0 0 ${W + 14} ${H + 30}" width="100%">${grid}${xl}${lines}</svg><div class="mut" style="font-size:.85rem">${legend}</div>`;
   const rows = y.months.slice(0, curM + 1).map((m, i) => `<tr><td>${MOIS[i]}${m.ca_is_estimate ? " *" : ""}</td><td class="n">${eur(m.ca)}</td><td class="n">${eur(m.operating_expenses)}</td>
     <td class="n">${eur(m.prelevements_total)}</td><td class="n ${m.indicative_result < 0 ? "neg" : "pos"}"><b>${eur(m.indicative_result)}</b></td></tr>`).join("");
-  const tot = `<tr><td><b>Total ${new Date(d.today).getFullYear()}</b></td><td class="n"><b>${eur(y.ca)}</b></td><td class="n"><b>${eur(y.operating_expenses)}</b></td>
+  const tot = `<tr><td><b>Total ${YEAR}</b></td><td class="n"><b>${eur(y.ca)}</b></td><td class="n"><b>${eur(y.operating_expenses)}</b></td>
     <td class="n"><b>${eur(y.prelevements_total)}</b></td><td class="n ${y.indicative_result < 0 ? "neg" : "pos"}"><b>${eur(y.indicative_result)}</b></td></tr>`;
   const pct = Math.min(100, y.ca / y.plafond * 100), pt = Math.min(100, y.ca / y.seuil_tva * 100);
   el.innerHTML = `
@@ -77,9 +80,10 @@ async function pDash(el) {
   <div class="grid">
     <div class="card kpi"><div class="l">CA ${MOIS[new Date(d.today).getMonth()]}</div><div class="v">${eur(m.ca)}</div><div class="l">${m.shop_orders} commande(s) Shopify</div></div>
     <div class="card kpi"><div class="l">À payer URSSAF + impôt (mois)</div><div class="v">${eur(m.prelevements_total)}</div></div>
-    <div class="card kpi"><div class="l">CA ${new Date(d.today).getFullYear()}</div><div class="v">${eur(y.ca)}</div></div>
+    <div class="card kpi"><div class="l">CA ${YEAR}</div><div class="v">${eur(y.ca)}</div></div>
     <div class="card kpi"><div class="l">Résultat indicatif (année)</div><div class="v ${y.indicative_result < 0 ? "neg" : "pos"}">${eur(y.indicative_result)}</div></div>
   </div>
+  <div class="card"><div class="row"><b>Année</b>${yearPicker()}</div></div>
   <div class="card"><h2>Évolution mois par mois</h2>${chart}</div>
   <div class="card"><h2>Résultats de chaque mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Charges</th><th class="n">Cotis. + impôt</th><th class="n">Bénéfice</th></tr>${rows}${tot}</table></div>
     <p class="mut" style="font-size:.85rem">Bénéfice = CA − charges d'exploitation − cotisations URSSAF/CFP/CCI − versement libératoire (indicatif). * CA estimé d'après les versements bancaires.</p></div>
@@ -91,6 +95,7 @@ async function pDash(el) {
   <div class="card"><h2>Seuils de l'année</h2>
     <div class="row mut">Plafond micro-BIC ${eur(y.plafond)} — ${pct.toFixed(1)} %</div><div class="bar"><i style="width:${pct}%"></i></div>
     <div class="row mut" style="margin-top:.6rem">Franchise de TVA ${eur(y.seuil_tva)} — ${pt.toFixed(1)} %</div><div class="bar"><i style="width:${pt}%"></i></div></div>`;
+  bindYear(el, pDash);
   el.querySelectorAll("[data-dk]").forEach(b => b.onclick = guard(async () => {
     await api("/declare", {method: "POST", json: {key: b.dataset.dk}}); toast("Noté"); render(); }));
 }
@@ -253,3 +258,47 @@ async function pSet(el) {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
 render();
+
+
+// ---------- Détail d'un mois ----------
+async function pMois(el) {
+  el.innerHTML = `<div class="card"><div class="row">${monthPicker("mm")}</div></div><div id="md">Chargement…</div>`;
+  const load = guard(async () => {
+    MONTH = $("#mm").value || MONTH;
+    const m = await api("/month?ym=" + MONTH);
+    const tot = m.expenses.reduce((a, e) => a + e.cents, 0);
+    $("#md").innerHTML = `<div class="grid">
+      <div class="card kpi"><div class="l">CA${m.ca_is_estimate ? " (estimé)" : ""}</div><div class="v">${eur(m.ca)}</div><div class="l">${m.shop_orders} commande(s) · remboursements ${eur(m.refunds)}</div></div>
+      <div class="card kpi"><div class="l">Charges d'exploitation</div><div class="v">${eur(m.operating_expenses)}</div></div>
+      <div class="card kpi"><div class="l">Cotisations + impôt</div><div class="v">${eur(m.prelevements_total)}</div><div class="l">URSSAF ${eur(m.urssaf_total)} · libératoire ${eur(m.liberatoire)}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice indicatif</div><div class="v ${m.indicative_result < 0 ? "neg" : "pos"}">${eur(m.indicative_result)}</div></div></div>
+    <div class="card"><h2>Ce qu'il y a à faire</h2>
+      <p>Déclaration URSSAF à faire avant le <b>${dfr(m.urssaf_due_date)}</b> : ${eur(m.prelevements_total)} — ${m.declared ? "✅ déclarée" : "⏳ pas encore déclarée"}
+      <a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a></p>
+      <p>${m.missing_receipts} dépense(s) sans justificatif · ${m.unclassified} opération(s) à classer · <a href="#tx">voir la banque</a></p>
+      <p>${m.report_id ? `<a class="btn pri" href="/api/reports/${m.report_id}/download?inline=true" target="_blank">Voir le bilan PDF</a> <a class="btn" href="/api/reports/${m.report_id}/download">Télécharger</a>` : `<button class="pri" id="mg">Générer le bilan PDF de ce mois</button>`}</p></div>
+    <div class="card"><h2>Dépenses par catégorie</h2>${m.expenses.length ? `<table>${m.expenses.map(e => `<tr><td>${esc(e.category)}</td><td class="n">${eur(e.cents)}</td>
+      <td style="width:35%"><div class="bar"><i style="width:${tot ? e.cents / tot * 100 : 0}%"></i></div></td></tr>`).join("")}</table>` : '<p class="mut">Aucune dépense ce mois-ci.</p>'}</div>`;
+    const g = $("#mg"); if (g) g.onclick = guard(async () => { await api("/reports/generate", {method: "POST", json: {kind: "mensuel", period: MONTH}}); toast("Bilan généré"); load(); });
+  });
+  $("#mm").onchange = load; load();
+}
+
+// ---------- Suivi URSSAF ----------
+async function pUrssaf(el) {
+  const u = await api("/urssaf?year=" + YEAR), last = u.months[11];
+  const gap = last.due_cum - last.paid_cum;
+  el.innerHTML = `<div class="card"><div class="row"><b>Année</b>${yearPicker()}</div></div>
+  <div class="grid"><div class="card kpi"><div class="l">Dû sur l'année</div><div class="v">${eur(last.due_cum)}</div></div>
+    <div class="card kpi"><div class="l">Payé (vu en banque)</div><div class="v">${eur(last.paid_cum)}</div></div>
+    <div class="card kpi"><div class="l">Écart</div><div class="v ${gap > 0 ? "neg" : "pos"}">${eur(gap)}</div></div></div>
+  <div class="card"><p class="mut">« Dû » = cotisations, CFP, CCI et versement libératoire calculés sur le CA du mois. « Payé » = débits classés « Cotisations URSSAF » dans la banque (le paiement se fait le mois suivant). Un écart positif peut venir d'un paiement non importé : comparez avec votre compte sur autoentrepreneur.urssaf.fr.</p>
+    <a class="btn pri" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Ouvrir mon compte URSSAF ↗</a></div>
+  <div class="card"><h2>Mois par mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Dû</th><th>À faire avant</th><th>Déclaré</th><th class="n">Payé ce mois</th><th class="n">Écart cumulé</th></tr>
+    ${u.months.map((r, i) => `<tr><td>${MOIS[i]}</td><td class="n">${eur(r.ca)}</td><td class="n">${eur(r.due)}</td><td>${dfr(r.due_date)}</td>
+      <td>${r.declared ? "✅" : r.due ? `<button class="sec" data-dk="declared:${r.month}">Marquer</button>` : "—"}</td><td class="n">${eur(r.paid)}</td>
+      <td class="n ${r.due_cum - r.paid_cum > 0 ? "neg" : "pos"}">${eur(r.due_cum - r.paid_cum)}</td></tr>`).join("")}</table></div></div>
+  <div class="card"><h2>Paiements URSSAF repérés</h2>${u.payments.length ? `<table>${u.payments.map(p => `<tr><td>${dfr(p.date)}</td><td>${esc(p.label)}</td><td class="mut">${esc((p.account || "").split(" ")[0])}</td><td class="n">${eur(-p.amount_cents)}</td></tr>`).join("")}</table>` : '<p class="mut">Aucun.</p>'}</div>`;
+  bindYear(el, pUrssaf);
+  el.querySelectorAll("[data-dk]").forEach(b => b.onclick = guard(async () => { await api("/declare", {method: "POST", json: {key: b.dataset.dk}}); pUrssaf(el); }));
+}

@@ -184,3 +184,24 @@ def alerts(con, today: date) -> list[dict]:
     if unc:
         out.append({"level": "info", "text": f"{unc} transaction(s) à classer."})
     return out
+
+
+def urssaf_tracking(con, year: int) -> dict:
+    """Dû (CA du mois) contre payé (débits 'Cotisations URSSAF' vus en banque), mois par mois."""
+    st = get_settings(con)
+    rows, due_cum, paid_cum = [], 0, 0
+    for m in range(1, 13):
+        ms = month_summary(con, year, m)
+        a, b = month_range(year, m)
+        paid = -_sum(con, "SELECT SUM(amount_cents) FROM transactions WHERE category='Cotisations URSSAF' AND date>=? AND date<?",
+                     (a.isoformat(), b.isoformat()))
+        due_cum += ms["prelevements_total"]
+        paid_cum += paid
+        rows.append({"month": f"{year}-{m:02d}", "ca": ms["ca"], "due": ms["prelevements_total"],
+                     "due_date": urssaf_due_date(year, m, st["urssaf_frequency"]).isoformat(),
+                     "declared": bool(con.execute("SELECT 1 FROM settings WHERE key=?", (f"declared:{year}-{m:02d}",)).fetchone()),
+                     "paid": paid, "due_cum": due_cum, "paid_cum": paid_cum})
+    pays = [dict(r) for r in con.execute(
+        "SELECT date,label,account,amount_cents FROM transactions WHERE category='Cotisations URSSAF' AND date>=? AND date<? ORDER BY date",
+        (f"{year}-01-01", f"{year + 1}-01-01"))]
+    return {"year": year, "months": rows, "payments": pays}

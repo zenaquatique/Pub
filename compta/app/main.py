@@ -81,14 +81,37 @@ def me(uid: int = Auth):
 
 # ---------- Tableau de bord ----------
 @app.get("/api/dashboard")
-def dashboard(uid: int = Auth):
+def dashboard(year: int | None = None, uid: int = Auth):
     t = date.today()
+    year = year or t.year
     with db.db() as con:
         return {"month": fiscal.month_summary(con, t.year, t.month),
-                "year": fiscal.year_summary(con, t.year),
+                "year": fiscal.year_summary(con, year), "year_num": year,
                 "alerts": fiscal.alerts(con, t),
                 "today": t.isoformat(),
                 "categories": receipts.CATEGORIES}
+
+
+@app.get("/api/month")
+def month_detail(ym: str, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}", ym):
+        raise HTTPException(400, "Mois invalide")
+    y, m = int(ym[:4]), int(ym[5:])
+    a, b = fiscal.month_range(y, m)
+    with db.db() as con:
+        s = fiscal.month_summary(con, y, m)
+        s["missing_receipts"] = len(fiscal.missing_receipts(con, a, b))
+        s["urssaf_due_date"] = fiscal.urssaf_due_date(y, m, fiscal.get_settings(con)["urssaf_frequency"]).isoformat()
+        s["declared"] = bool(con.execute("SELECT 1 FROM settings WHERE key=?", (f"declared:{ym}",)).fetchone())
+        s["report_id"] = (con.execute("SELECT id FROM reports WHERE kind='mensuel' AND period=? ORDER BY id DESC", (ym,)).fetchone() or [None])[0]
+        return s
+
+
+@app.get("/api/urssaf")
+def urssaf_status(year: int | None = None, uid: int = Auth):
+    with db.db() as con:
+        return fiscal.urssaf_tracking(con, year or date.today().year)
 
 
 class Declare(BaseModel):

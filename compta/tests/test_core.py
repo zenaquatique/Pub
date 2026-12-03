@@ -424,3 +424,11 @@ def test_small_credits_never_become_revenue(con):
     assert feb["other_income"] == 0
     assert feb["operating_expenses"] == 1098 - 9223 - 1740   # frais d'expédition nets des remboursements
     assert fiscal.month_summary(con, 2026, 8)["other_income"] == 0 and fiscal.month_summary(con, 2026, 8)["operating_expenses"] == 0
+
+
+def test_urssaf_tracking(con):
+    bank.import_rows(con, [{"date": "2026-02-20", "label": "PRLV URSSAF COTISATIONS", "amount_cents": -10000},
+                           {"date": "2026-03-20", "label": "PRLV URSSAF COTISATIONS", "amount_cents": -5000}])
+    t = fiscal.urssaf_tracking(con, 2026)
+    assert len(t["months"]) == 12 and t["months"][1]["paid"] == 10000
+    assert t["months"][11]["paid_cum"] == 15000 and len(t["payments"]) == 2

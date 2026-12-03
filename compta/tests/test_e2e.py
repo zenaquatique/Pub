@@ -70,6 +70,11 @@ def test_full_flow(monkeypatch):
     d = cl.get("/api/dashboard").json()
     assert d["year"]["months"][0]["ca"] == 123456 and d["year"]["months"][1]["ca"] == 8050
     assert d["year"]["months"][0]["other_income"] == 0
+    m = cl.get("/api/month?ym=2026-01").json()
+    assert m["ca"] == 123456 and "urssaf_due_date" in m and cl.get("/api/month?ym=bad").status_code == 400
+    u = cl.get("/api/urssaf?year=2026").json()
+    assert len(u["months"]) == 12 and u["months"][0]["due"] > 0
+    assert cl.get("/api/dashboard?year=2025").json()["year_num"] == 2025
     # 5. Bilans PDF mensuel + annuel, téléchargeables
     for body in ({"kind": "mensuel", "period": "2026-01"}, {"kind": "annuel", "period": "2026"}):
         assert cl.post("/api/reports/generate", json=body).status_code == 200
@@ -83,3 +88,4 @@ def test_full_flow(monkeypatch):
     from app import jobs
     jobs.monthly_job(date(2026, 3, 1))
     assert any(x["period"] == "2026-02" for x in cl.get("/api/reports").json())
+

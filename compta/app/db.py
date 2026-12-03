@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS reports(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, period TEXT NOT NULL,
   path TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(kind, period));
+CREATE TABLE IF NOT EXISTS monthly_sales(
+  month TEXT PRIMARY KEY, orders INTEGER NOT NULL DEFAULT 0, total_cents INTEGER NOT NULL,
+  gross_cents INTEGER, source TEXT DEFAULT 'rapport Shopify');
 CREATE TABLE IF NOT EXISTS amex_statements(
   end_date TEXT PRIMARY KEY, due_cents INTEGER NOT NULL, debit_cents INTEGER, credit_cents INTEGER);
 CREATE TABLE IF NOT EXISTS category_rules(
@@ -74,6 +77,12 @@ DEFAULT_RULES = [
     ("AMERICAN EXPRESS", "Carte American Express", "settlement"),
     ("AMEX", "Carte American Express", "settlement"),
     ("FRAIS PRLV IMPAYE", "Frais bancaires", "depense"),
+    ("FRAIS DE REJET", "Frais bancaires", "depense"),
+    # Crédits qui viennent en déduction des dépenses (jamais du CA) ou sans effet
+    ("LE GROUPE LA POSTE", "Remboursement", "refund"),
+    ("LA POSTE", "Remboursement", "refund"),
+    ("IPID", "Verification bancaire", "ignore"),
+    ("SP ZENAQUATIQUE", "Commande test boutique", "ignore"),   # achat puis remboursement sur sa propre boutique
     # Dépenses manifestement personnelles passées sur les cartes : exclues de la compta pro (à vérifier).
     ("AIRBNB", "Personnel (a verifier)", "ignore"),
     ("RENTALAKE", "Personnel (a verifier)", "ignore"),

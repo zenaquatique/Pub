@@ -270,8 +270,10 @@ def categorize(con, label: str, amount_cents: int) -> tuple[str, str]:
             # Une règle « dépense » ne s'applique pas à un crédit et inversement.
             if kind in ("depense", "settlement") and amount_cents > 0:
                 continue
-            if kind in ("recette", "payout") and amount_cents < 0:
+            if kind in ("recette", "payout", "refund") and amount_cents < 0:
                 continue
+            if kind == "refund":  # remboursement reçu : vient en déduction des dépenses, jamais en CA
+                return r["category"], "depense"
             return r["category"], kind
     if amount_cents > 0:
         return "A classer", "recette"

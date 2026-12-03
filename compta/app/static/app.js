@@ -153,8 +153,8 @@ async function pRec(el) {
 
 // ---------- Ventes Shopify ----------
 async function pVentes(el) {
-  el.innerHTML = `<div class="card"><h2>Importer l'export des commandes Shopify (CSV)</h2>
-    <p class="mut">Une fois par mois : Admin Shopify → Commandes → Exporter → « Toutes les commandes » → CSV pour Excel. Déposez le fichier ici ; les commandes déjà importées sont mises à jour sans doublon.</p>
+  el.innerHTML = `<div class="card"><h2>Importer un export Shopify (CSV)</h2>
+    <p class="mut">Deux possibilités, déposez l'un ou l'autre ici : l'export des commandes (Commandes → Exporter → « Toutes les commandes » → CSV), ou le rapport mensuel (Analyses → Ventes totales au fil du temps → Mois → Exporter). Sans doublon à la réimportation.</p>
     <input type="file" id="vf" accept=".csv,.txt"> <button class="pri" id="vi">Importer</button><div id="vr"></div>
     ${ME.shopify_configured ? '<hr><button class="sec" id="vs">Synchroniser via l\'API Shopify</button>' : ""}</div>
     <div class="card"><div class="row">${monthPicker("vm")}</div></div>
@@ -175,7 +175,9 @@ async function pVentes(el) {
     const f = $("#vf").files[0]; if (!f) return toast("Choisissez un fichier");
     const fd = new FormData(); fd.append("file", f);
     const r = await api("/shopify/import-csv", {method: "POST", body: fd});
-    $("#vr").innerHTML = `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant ${"l'historique"} ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier.</div>`; load();
+    $("#vr").innerHTML = r.kind === "rapport mensuel"
+      ? `<div class="alert info">Rapport mensuel importé : ${r.months} mois, total ${eur(r.total_cents)} (${r.added} nouveau(x), ${r.updated} mis à jour).</div>`
+      : `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant l'historique ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier.</div>`; load();
   });
   if ($("#vs")) $("#vs").onclick = guard(async () => { $("#vs").disabled = true; try {
     const r = await api("/shopify/sync", {method: "POST"});

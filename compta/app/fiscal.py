@@ -62,8 +62,16 @@ def _month_core(con, start: date, end: date) -> dict:
     refunds = _sum(con, "SELECT SUM(cents) FROM refunds WHERE date>=? AND date<?", a)
     other = _sum(con, "SELECT SUM(amount_cents) FROM transactions WHERE kind='recette' AND amount_cents>0 AND date>=? AND date<?", a)
     proxy_src = _sum(con, "SELECT SUM(amount_cents) FROM transactions WHERE kind='payout' AND amount_cents>0 AND date>=? AND date<?", a)
-    use_proxy = shop_orders == 0 and shop_gross == 0 and proxy_src > 0
-    sales = proxy_src if use_proxy else shop_gross - refunds
+    # Source du CA, par ordre de priorité : commandes importées > rapport mensuel Shopify > versements Stripe/PayPal.
+    ms = None
+    if end == month_range(start.year, start.month)[1]:  # le rapport n'a de sens que sur un mois complet
+        ms = con.execute("SELECT total_cents, orders FROM monthly_sales WHERE month=?", (start.isoformat()[:7],)).fetchone()
+    from_report = shop_orders == 0 and shop_gross == 0 and ms is not None
+    use_proxy = shop_orders == 0 and shop_gross == 0 and ms is None and proxy_src > 0
+    if from_report:
+        sales, shop_orders = ms["total_cents"], ms["orders"]  # déjà net des annulations de ventes
+    else:
+        sales = proxy_src if use_proxy else shop_gross - refunds
     exp = {r["category"]: r["c"] for r in con.execute(
         "SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='depense' "
         "AND date>=? AND date<? GROUP BY category", a)}  # les remboursements (crédits « dépense ») viennent en déduction
@@ -72,7 +80,7 @@ def _month_core(con, start: date, end: date) -> dict:
     for r in con.execute("SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='settlement' "
                          "AND amount_cents<0 AND date>=? AND date<? GROUP BY category", a):
         exp[r["category"]] = exp.get(r["category"], 0) + r["c"]
-    return {"shop_gross": shop_gross, "shop_orders": shop_orders, "refunds": refunds,
+    return {"shop_gross": shop_gross if not from_report else sales, "shop_orders": shop_orders, "refunds": refunds,
             "other_income": other, "bank_estimate": proxy_src if use_proxy else 0,
             "estimated_months": [start.isoformat()[:7]] if use_proxy else [],
             "sales": sales, "expenses": exp,

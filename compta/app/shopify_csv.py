@@ -86,3 +86,51 @@ def import_orders(con, orders: list[dict]) -> dict:
         updated += bool(exists)
         added += not exists
     return {"added": added, "updated": updated, "skipped": skipped, "orders_in_file": len(orders)}
+
+
+def is_monthly_report(text: str) -> bool:
+    """Rapport Shopify Analyses « Ventes totales au fil du temps » par mois (colonnes Mois / Ventes totales)."""
+    first = bank._norm(text.split("\n", 1)[0].replace('"', ","))
+    return ("ventes totales" in first and ("mois" in first.split()[:3] or "month" in first.split()[:3])) or \
+           ("total sales" in first and "month" in first.split()[:3])
+
+
+def parse_monthly_report(text: str) -> list[dict]:
+    """Une ligne par mois : CA = « Ventes totales » (ventes brutes − réductions − annulations + frais
+    d'expédition + taxes). En franchise de TVA les taxes sont à 0 : c'est bien ce que les clients ont payé."""
+    delim = max((",", ";", "\t"), key=lambda d: text.split("\n", 1)[0].count(d))
+    rows = list(csv.reader(io.StringIO(text), delimiter=delim))
+    headers = {bank._norm(h): i for i, h in enumerate(rows[0])}
+    pick = lambda *names: next((headers[n] for n in names if n in headers), None)
+    i_m, i_o = pick("mois", "month"), pick("commandes", "orders")
+    i_t, i_g = pick("ventes totales", "total sales"), pick("ventes brutes", "gross sales")
+    if i_m is None or i_t is None:
+        raise ValueError("Rapport non reconnu : colonnes Mois / Ventes totales introuvables.")
+    out = []
+    for r in rows[1:]:
+        if len(r) <= max(i_m, i_t) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r[i_m].strip()):
+            continue
+        tot = bank.parse_amount(r[i_t])
+        if tot is None:
+            continue
+        out.append({"month": r[i_m].strip()[:7], "total_cents": tot,
+                    "orders": int(float(r[i_o])) if i_o is not None and i_o < len(r) and r[i_o].strip() else 0,
+                    "gross_cents": bank.parse_amount(r[i_g]) if i_g is not None and i_g < len(r) else None})
+    if not out:
+        raise ValueError("Rapport vide ou illisible.")
+    return out
+
+
+def import_monthly_report(con, months: list[dict]) -> dict:
+    added = updated = skipped = 0
+    for m in months:
+        if m["month"] < config.HISTORY_START[:7]:
+            skipped += 1
+            continue
+        exists = con.execute("SELECT 1 FROM monthly_sales WHERE month=?", (m["month"],)).fetchone()
+        con.execute("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents,gross_cents) VALUES(?,?,?,?)",
+                    (m["month"], m["orders"], m["total_cents"], m["gross_cents"]))
+        added += not exists
+        updated += bool(exists)
+    return {"kind": "rapport mensuel", "added": added, "updated": updated, "skipped": skipped,
+            "months": len(months), "total_cents": sum(m["total_cents"] for m in months)}

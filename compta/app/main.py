@@ -325,12 +325,17 @@ async def shopify_import_csv(file: UploadFile = File(...), uid: int = Auth):
     raw = await file.read(MAX_BANK + 1)
     if len(raw) > MAX_BANK:
         raise HTTPException(413, "Fichier trop volumineux (10 Mo max).")
+    text = bank.decode(raw)
     try:
-        orders_ = shopify_csv.parse_orders(bank.decode(raw))
+        if shopify_csv.is_monthly_report(text):   # rapport Analyses « Ventes totales au fil du temps »
+            months = shopify_csv.parse_monthly_report(text)
+            with db.db() as con:
+                return shopify_csv.import_monthly_report(con, months)
+        orders_ = shopify_csv.parse_orders(text)
     except ValueError as e:
         raise HTTPException(422, str(e))
     with db.db() as con:
-        return shopify_csv.import_orders(con, orders_)
+        return {"kind": "commandes", **shopify_csv.import_orders(con, orders_)}
 
 
 @app.post("/api/shopify/sync")

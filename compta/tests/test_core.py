@@ -389,3 +389,38 @@ def test_owner_answers_rules(con):
     assert got["ALIBABA.CO"][0] == "Achats de marchandises"
     assert got["DEPOT D'ES"] == ("A classer", "recette")  # inconnu : reste visible, compté par prudence
     assert fiscal.month_summary(con, 2026, 7)["other_income"] == 0
+
+
+SHOP_REPORT = '''"Mois","Commandes","Ventes brutes","Réductions","Annulations de ventes","Ventes nettes","Frais d'expédition","Droits de douane","Frais supplémentaires","Taxes","Ventes totales","Month (previous_period)","Orders (previous_period)"
+"2026-01-01",128,2668.53,-229.84,-66.79,2371.9,783.69,0,0,0,3155.59,"2025-02-01",0
+"2026-02-01",106,3357.98,-220.78,-34.21,3102.99,676.71,0,0,0,3779.7,"2025-03-01",0
+"2025-12-01",35,668.39,-29.96,-63.42,575.01,267.94,0,0,0,842.95,"2025-12-01",1
+'''
+
+
+def test_shopify_monthly_report_is_ca_source(con):
+    from app import shopify_csv
+    assert shopify_csv.is_monthly_report(SHOP_REPORT) and not shopify_csv.is_monthly_report(SHOPIFY_CSV)
+    res = shopify_csv.import_monthly_report(con, shopify_csv.parse_monthly_report(SHOP_REPORT))
+    assert res["added"] == 2 and res["skipped"] == 1 and res["total_cents"] == 3155.59e2 + 3779.7e2 + 842.95e2
+    bank.import_rows(con, [{"date": "2026-01-10", "label": "STRIPE", "amount_cents": 99900}])
+    jan = fiscal.month_summary(con, 2026, 1)
+    assert jan["ca"] == 315559 and not jan["ca_is_estimate"] and jan["shop_orders"] == 128   # rapport > estimation bancaire
+    assert jan["cotisations"] == round(315559 * 0.123)
+    # Si les commandes détaillées sont importées ensuite, elles prennent le pas sur le rapport.
+    shopify.store_order(con, _order_api("#1", "100.00", "2026-01-10"))
+    assert fiscal.month_summary(con, 2026, 1)["ca"] == 10000
+    assert shopify_csv.import_monthly_report(con, shopify_csv.parse_monthly_report(SHOP_REPORT))["updated"] == 2  # réimport sans doublon
+
+
+def test_small_credits_never_become_revenue(con):
+    bank.import_rows(con, [{"date": "2026-02-05", "label": "LE GROUPE LA POSTE", "amount_cents": 9223},
+                           {"date": "2026-02-10", "label": "LA POSTE.FR DONT FRAIS:0,00E", "amount_cents": 1740},
+                           {"date": "2026-02-11", "label": "LA POSTE.FR FR PARIS CEDEX", "amount_cents": -1098},
+                           {"date": "2026-08-25", "label": "SP ZENAQUATIQUE FR THENAC", "amount_cents": -2599},
+                           {"date": "2026-08-27", "label": "SP ZENAQUATIQUE DONT FRAIS:0,00", "amount_cents": 2599},
+                           {"date": "2026-10-29", "label": "iPiD Europe B V", "amount_cents": 1}])
+    feb = fiscal.month_summary(con, 2026, 2)
+    assert feb["other_income"] == 0
+    assert feb["operating_expenses"] == 1098 - 9223 - 1740   # frais d'expédition nets des remboursements
+    assert fiscal.month_summary(con, 2026, 8)["other_income"] == 0 and fiscal.month_summary(con, 2026, 8)["operating_expenses"] == 0

@@ -38,10 +38,10 @@ function loginView(root) {
   root.innerHTML = `<div class="login"><h2>💧 Compta ZenAquatique</h2><div class="card">
     <label>Email</label><input id="em" type="email" autocomplete="username">
     <label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
-    <label>Code 2FA (6 chiffres)</label><input id="cd" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+    <label>Code 2FA (6 chiffres)</label><input id="cd" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8" style="letter-spacing:.3em;font-size:1.2rem;color:#000;background:#fff">
     <p><button class="pri" id="go" style="width:100%">Se connecter</button></p></div></div>`;
   const go = guard(async () => {
-    await api("/login", {method: "POST", json: {email: $("#em").value, password: $("#pw").value, code: $("#cd").value}});
+    await api("/login", {method: "POST", json: {email: $("#em").value, password: $("#pw").value, code: $("#cd").value.replace(/\D/g, "")}});
     ME = null; render();
   });
   $("#go").onclick = go; $("#cd").onkeydown = e => e.key === "Enter" && go();

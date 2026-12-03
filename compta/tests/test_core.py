@@ -443,3 +443,8 @@ def test_acre_reduces_levies_until_end_date(con):
     mar, apr = fiscal.month_summary(con, 2026, 3), fiscal.month_summary(con, 2026, 4)
     assert mar["cotisations"] == 6150 and apr["cotisations"] == 12300
     assert fiscal.summary(con, __import__("datetime").date(2026, 3, 1), __import__("datetime").date(2026, 5, 1))["cotisations"] == 18450
+
+
+def test_cash_deposit_is_not_revenue(con):
+    bank.import_rows(con, [{"date": "2026-04-03", "label": "DEPOT D'ESPECES", "amount_cents": 55000}])
+    assert fiscal.month_summary(con, 2026, 4)["other_income"] == 0

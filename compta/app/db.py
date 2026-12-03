@@ -108,6 +108,7 @@ DEFAULT_RULES = [
     ("GOOGLE *ADS", "Publicite", "depense"),
     ("FORTUNEO", "Virement interne", "ignore"),
     ("RETRAIT D'ESPECES", "Prelevement personnel", "ignore"),
+    ("DEPOT D'ESPECES", "Depot d'especes (non CA)", "ignore"),   # pas de vente hors Shopify : c'est de l'argent personnel
     # Encaissements des ventes en ligne (Stripe / PayPal) : rapprochement uniquement,
     # le CA est pris sur les commandes Shopify (brut), pas sur ces virements nets de frais.
     ("SHOPIFY", "Versement Shopify", "payout"),   # virements Shopify Payments (les prélèvements « SHOPIFY* » = abonnement)

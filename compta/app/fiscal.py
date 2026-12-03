@@ -25,6 +25,7 @@ DEFAULTS = {
     "seuil_tva_majore": "93500",    # € seuil majoré
     "urssaf_frequency": "monthly",
 }
+COGS = {"Achats de marchandises", "Frais d'expedition", "Emballages"}  # coût direct des produits vendus
 NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel", "Virement interne"}
 
 
@@ -106,7 +107,9 @@ def summary(con, start: date, end: date) -> dict:
     ca = tot["sales"] + tot["other_income"]
     lev = _levies(ca, s)
     operating = sum(e["cents"] for e in expenses if e["category"] not in NON_OPERATING)
+    cogs = sum(e["cents"] for e in expenses if e["category"] in COGS)
     return {
+        "cogs": cogs, "gross_margin": ca - cogs,
         "start": start.isoformat(), "end": end.isoformat(), **tot, "ca": ca, **lev,
         "estimated_months": est, "ca_is_estimate": bool(est),
         "net_after_levies": ca - lev["urssaf_total"] - lev["liberatoire"],

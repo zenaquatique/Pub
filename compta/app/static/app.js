@@ -133,14 +133,20 @@ async function pTx(el) {
   el.innerHTML = `<div class="card"><h2>Importer un relevé de compte (PDF, CSV ou OFX)</h2>
     <p class="mut">Une fois par mois : téléchargez le relevé depuis votre banque, choisissez le compte, puis déposez le fichier ici. Les doublons sont ignorés. Les virements entre vos propres comptes sont ignorés automatiquement.</p>
     <div class="row"><select id="ba"><option>Banque Populaire</option><option>Fortuneo</option><option>American Express</option><option>Autre compte</option></select>
-    <input type="file" id="bf" accept=".pdf,.csv,.ofx,.qfx,.txt"> <button class="pri" id="bi">Importer</button></div><div id="bres"></div></div>
+    <input type="file" id="bf" accept=".pdf,.csv,.ofx,.qfx,.txt" multiple> <button class="pri" id="bi">Importer</button></div><div id="bres"></div></div>
     <div class="card"><div class="row">${monthPicker("tm")}<input id="tq" placeholder="Rechercher…" style="flex:1">
       <label style="margin:0"><input type="checkbox" id="tu"> À classer</label></div><div class="tw" id="tl"></div></div>`;
   $("#bi").onclick = guard(async () => {
-    const f = $("#bf").files[0]; if (!f) return toast("Choisissez un fichier");
-    const fd = new FormData(); fd.append("file", f); fd.append("account", $("#ba").value);
-    const r = await api("/bank/import", {method: "POST", body: fd});
-    $("#bres").innerHTML = `<div class="alert info">${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Virements internes repérés : ${r.internal_transfers_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`;
+    const files = [...$("#bf").files]; if (!files.length) return toast("Choisissez un ou plusieurs fichiers");
+    const out = [];
+    for (const f of files) {
+      const fd = new FormData(); fd.append("file", f); fd.append("account", $("#ba").value);
+      try {
+        const r = await api("/bank/import", {method: "POST", body: fd});
+        out.push(`<div class="alert info"><b>${esc(f.name)}</b> : ${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Virements internes repérés : ${r.internal_transfers_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`);
+      } catch (e) { out.push(`<div class="alert danger"><b>${esc(f.name)}</b> : ${esc(e.message)}</div>`); }
+      $("#bres").innerHTML = out.join("");
+    }
     load();
   });
   const cats = (await api("/dashboard")).categories;

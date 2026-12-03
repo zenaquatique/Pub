@@ -75,14 +75,15 @@ async function pDash(el) {
 
 // ---------- Banque ----------
 async function pTx(el) {
-  el.innerHTML = `<div class="card"><h2>Importer l'export Banque Populaire (CSV ou OFX)</h2>
-    <p class="mut">Une fois par mois : exportez les opérations depuis votre espace en ligne, puis déposez le fichier ici. Les doublons sont ignorés.</p>
-    <input type="file" id="bf" accept=".csv,.ofx,.qfx,.txt"> <button class="pri" id="bi">Importer</button><div id="bres"></div></div>
+  el.innerHTML = `<div class="card"><h2>Importer un relevé de compte (PDF, CSV ou OFX)</h2>
+    <p class="mut">Une fois par mois : téléchargez le relevé depuis votre banque, choisissez le compte, puis déposez le fichier ici. Les doublons sont ignorés. Les virements entre vos propres comptes sont ignorés automatiquement.</p>
+    <div class="row"><select id="ba"><option>Banque Populaire</option><option>Fortuneo</option><option>American Express</option><option>Autre compte</option></select>
+    <input type="file" id="bf" accept=".pdf,.csv,.ofx,.qfx,.txt"> <button class="pri" id="bi">Importer</button></div><div id="bres"></div></div>
     <div class="card"><div class="row">${monthPicker("tm")}<input id="tq" placeholder="Rechercher…" style="flex:1">
       <label style="margin:0"><input type="checkbox" id="tu"> À classer</label></div><div class="tw" id="tl"></div></div>`;
   $("#bi").onclick = guard(async () => {
     const f = $("#bf").files[0]; if (!f) return toast("Choisissez un fichier");
-    const fd = new FormData(); fd.append("file", f);
+    const fd = new FormData(); fd.append("file", f); fd.append("account", $("#ba").value);
     const r = await api("/bank/import", {method: "POST", body: fd});
     $("#bres").innerHTML = `<div class="alert info">${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`;
     load();
@@ -93,13 +94,13 @@ async function pTx(el) {
     const q = new URLSearchParams({month: $("#tm").value, q: $("#tq").value, only_unclassified: $("#tu").checked});
     if (!$("#tm").value) q.delete("month");
     const rows = await api("/transactions?" + q);
-    $("#tl").innerHTML = `<table><tr><th>Date</th><th>Libellé</th><th>Catégorie</th><th>Type</th><th class="n">Montant</th><th>PJ</th></tr>` +
-      rows.map(t => `<tr><td>${dfr(t.date)}</td><td>${esc(t.label)}</td>
+    $("#tl").innerHTML = `<table><tr><th>Date</th><th>Libellé</th><th>Compte</th><th>Catégorie</th><th>Type</th><th class="n">Montant</th><th>PJ</th></tr>` +
+      rows.map(t => `<tr><td>${dfr(t.date)}</td><td>${esc(t.label)}</td><td class="mut">${esc((t.account||"").split(" ")[0])}</td>
       <td><input list="cl" value="${esc(t.category)}" data-id="${t.id}" data-f="category" size="16"></td>
       <td><select data-id="${t.id}" data-f="kind">${["recette","depense","payout","ignore"].map(k => `<option ${k === t.kind ? "selected" : ""}>${k}</option>`).join("")}</select></td>
       <td class="n ${t.amount_cents < 0 ? "neg" : "pos"}">${eur(t.amount_cents)}</td>
       <td>${t.receipts ? '<span class="tag good">✓</span>' : (t.amount_cents < 0 ? '<span class="tag bad">manque</span>' : "")}</td></tr>`).join("") +
-      `</table><datalist id="cl">${[...new Set([...cats, "A classer", "Cotisations URSSAF", "Impots", "Versement Shopify", "Prelevement personnel"])].map(c => `<option>${esc(c)}</option>`).join("")}</datalist>`;
+      `</table><datalist id="cl">${[...new Set([...cats, "A classer", "Cotisations URSSAF", "Impots", "Versement Shopify", "Versement Stripe", "Versement PayPal", "Virement interne", "Prelevement personnel"])].map(c => `<option>${esc(c)}</option>`).join("")}</datalist>`;
     $("#tl").querySelectorAll("[data-id]").forEach(i => i.onchange = guard(async () => {
       await api("/transactions/" + i.dataset.id, {method: "PATCH", json: {[i.dataset.f]: i.value, learn: i.dataset.f === "category"}});
       toast("Enregistré");

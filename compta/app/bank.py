@@ -117,7 +117,54 @@ def parse_ofx(text: str) -> list[dict]:
     return out
 
 
+def parse_pdf(raw: bytes) -> list[dict]:
+    """Relevé PDF Banque Populaire : colonnes Date comptable | Libellé | Débit | Crédit.
+
+    Les montants débit/crédit se distinguent par leur position horizontale sur la page
+    (le texte extrait seul ne les différencie pas) ; un libellé trop long continue sur la
+    ligne suivante, sans date.
+    """
+    from pypdf import PdfReader
+    skip = ("Sauf erreur", "En cas de contestation", "Page ", "Date comptable")
+    rows: list[dict] = []
+    for page in PdfReader(io.BytesIO(raw)).pages:
+        frags = []
+
+        def visit(text, cm, tm, fd, fs):
+            if text.strip():
+                frags.append((tm[5], tm[4], text.strip()))
+
+        page.extract_text(visitor_text=visit)
+        width = float(page.mediabox.width)
+        lines: list[list] = []
+        for y, x, t in sorted(frags, key=lambda f: (-round(f[0]), f[1])):
+            if lines and abs(lines[-1][0] - y) < 3:
+                lines[-1][1].append((x, t))
+            else:
+                lines.append([y, [(x, t)]])
+        last = None
+        for y, fr in lines:
+            fr.sort()
+            date = next((parse_date(t) for x, t in fr if x < width * 0.1 and re.fullmatch(r"\d{2}/\d{2}/\d{4}", t)), None)
+            label = " ".join(t for x, t in fr if width * 0.1 <= x < width * 0.62
+                             and not re.fullmatch(r"-?[\d\s.]*,\d{2}\s*EUR", t))
+            amt = next(((x, parse_amount(t.upper().replace("EUR", ""))) for x, t in fr
+                        if re.fullmatch(r"-?[\d\s.\xa0]*,\d{2}\s*EUR", t, re.I)), None)
+            if date and amt and amt[1] is not None:
+                credit = amt[0] > width * 0.75
+                last = {"date": date, "label": label, "amount_cents": abs(amt[1]) * (1 if credit else -1), "_y": y}
+                rows.append(last)
+            elif not date and label and last and 0 < last["_y"] - y < 20 and not label.startswith(skip):
+                last["label"] += " " + label  # suite du libellé sur la ligne suivante
+    for r in rows:
+        r.pop("_y", None)
+        r["label"] = re.sub(r"\s+", " ", r["label"]).strip()[:300]
+    return rows
+
+
 def parse_file(filename: str, raw: bytes) -> list[dict]:
+    if raw.startswith(b"%PDF"):
+        return parse_pdf(raw)
     text = decode(raw)
     if filename.lower().endswith((".ofx", ".qfx")) or "<OFX>" in text.upper()[:2000]:
         return parse_ofx(text)
@@ -141,7 +188,7 @@ def categorize(con, label: str, amount_cents: int) -> tuple[str, str]:
     return "A classer", "depense"
 
 
-def import_rows(con, rows: list[dict], source: str = "banque") -> dict:
+def import_rows(con, rows: list[dict], account: str = "Banque Populaire") -> dict:
     """Insère sans doublon (empreinte date+libellé+montant+n° d'occurrence)."""
     seen: dict[str, int] = {}
     added = dups = skipped = 0
@@ -149,13 +196,13 @@ def import_rows(con, rows: list[dict], source: str = "banque") -> dict:
         if r["date"] < config.HISTORY_START:
             skipped += 1
             continue
-        base = f"{r['date']}|{r['label']}|{r['amount_cents']}"
+        base = f"{account}|{r['date']}|{r['label']}|{r['amount_cents']}"
         seen[base] = seen.get(base, 0) + 1
         uid = hashlib.sha256(f"{base}|{seen[base]}".encode()).hexdigest()[:32]
         cat, kind = categorize(con, r["label"], r["amount_cents"])
         cur = con.execute(
-            "INSERT OR IGNORE INTO transactions(uid,date,label,amount_cents,category,kind) "
-            "VALUES(?,?,?,?,?,?)", (uid, r["date"], r["label"], r["amount_cents"], cat, kind))
+            "INSERT OR IGNORE INTO transactions(uid,date,label,amount_cents,category,kind,account) "
+            "VALUES(?,?,?,?,?,?,?)", (uid, r["date"], r["label"], r["amount_cents"], cat, kind, account))
         added += cur.rowcount
         dups += 1 - cur.rowcount
     return {"added": added, "duplicates": dups, "before_history_start": skipped}

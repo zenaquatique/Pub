@@ -3,7 +3,7 @@ import os
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 
-from fastapi import Depends, FastAPI, File, HTTPException, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -158,7 +158,7 @@ def patch_tx(tid: int, body: TxPatch, uid: int = Auth):
 
 
 @app.post("/api/bank/import")
-async def bank_import(file: UploadFile = File(...), uid: int = Auth):
+async def bank_import(file: UploadFile = File(...), account: str = Form("Banque Populaire"), uid: int = Auth):
     raw = await file.read(MAX_BANK + 1)
     if len(raw) > MAX_BANK:
         raise HTTPException(413, "Fichier trop volumineux (10 Mo max).")
@@ -169,7 +169,7 @@ async def bank_import(file: UploadFile = File(...), uid: int = Auth):
     if not rows:
         raise HTTPException(422, "Aucune transaction trouvée dans ce fichier.")
     with db.db() as con:
-        res = bank.import_rows(con, rows)
+        res = bank.import_rows(con, rows, account.strip()[:40] or "Banque Populaire")
         res["payouts_matched"] = shopify.match_payouts(con)["matched"]
         res["receipts_matched"] = receipts.match_all(con)
     res["rows_in_file"] = len(rows)

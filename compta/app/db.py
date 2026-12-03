@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS transactions(
   date TEXT NOT NULL, label TEXT NOT NULL, amount_cents INTEGER NOT NULL,
   category TEXT NOT NULL DEFAULT 'A classer',
   kind TEXT NOT NULL DEFAULT 'depense',  -- recette | depense | payout | ignore
-  note TEXT DEFAULT '', imported_at TEXT DEFAULT CURRENT_TIMESTAMP);
+  note TEXT DEFAULT '', account TEXT NOT NULL DEFAULT 'Banque Populaire',
+  imported_at TEXT DEFAULT CURRENT_TIMESTAMP);
 CREATE INDEX IF NOT EXISTS ix_tx_date ON transactions(date);
 CREATE TABLE IF NOT EXISTS orders(
   id TEXT PRIMARY KEY, name TEXT, paid_date TEXT, created_date TEXT,
@@ -62,37 +63,71 @@ def db():
 
 
 DEFAULT_RULES = [
-    ("SHOPIFY", "Versement Shopify", "payout"),
+    # Virements entre vos propres comptes (BP <-> Fortuneo/Amex) : ni recette ni dépense.
+    ("OWEN GURY", "Virement interne", "ignore"),
+    ("GURY OWEN", "Virement interne", "ignore"),
+    ("VIREMENT VERS OWEN", "Virement interne", "ignore"),
+    ("AMERICAN EXPRESS", "Virement interne", "ignore"),
+    ("AMEX", "Virement interne", "ignore"),
+    ("FORTUNEO", "Virement interne", "ignore"),
+    ("RETRAIT D'ESPECES", "Prelevement personnel", "ignore"),
+    # Encaissements des ventes en ligne (Stripe / PayPal) : rapprochement uniquement,
+    # le CA est pris sur les commandes Shopify (brut), pas sur ces virements nets de frais.
+    ("SHOPIFY", "Versement Shopify", "payout"),   # virements Shopify Payments (les prélèvements « SHOPIFY* » = abonnement)
+    ("STRIPE", "Versement Stripe", "payout"),
+    ("PAYPAL EUROPE", "Versement PayPal", "payout"),
+    ("PAYPAL (EUROPE)", "Versement PayPal", "payout"),
+    ("PAYPAL EUROPE S.A.R.L.", "Versement PayPal", "payout"),
+    # Cotisations, impôts, banque
     ("URSSAF", "Cotisations URSSAF", "depense"),
     ("DGFIP", "Impots", "depense"),
     ("IMPOT", "Impots", "depense"),
     ("CFE", "Impots", "depense"),
+    ("COTISATIONS BANCAIRES", "Frais bancaires", "depense"),
+    ("FRAIS BANCAIRES", "Frais bancaires", "depense"),
+    ("COMMISSION", "Frais bancaires", "depense"),
+    ("BPCE VIE", "Assurance", "depense"),
+    # Fournisseurs de marchandises
+    ("DENERLE", "Achats de marchandises", "depense"),
+    ("DENNERLE", "Achats de marchandises", "depense"),
+    ("TROPICA", "Achats de marchandises", "depense"),
+    ("AQUADISTRI", "Achats de marchandises", "depense"),
+    ("DEWERSE", "Achats de marchandises", "depense"),
+    # Expédition et emballage
     ("LA POSTE", "Frais d'expedition", "depense"),
     ("COLISSIMO", "Frais d'expedition", "depense"),
-    ("MONDIAL RELAY", "Frais d'expedition", "depense"),
-    ("UPS", "Frais d'expedition", "depense"),
-    ("DHL", "Frais d'expedition", "depense"),
-    ("CHRONOPOST", "Frais d'expedition", "depense"),
+    ("SENDCLOUD", "Frais d'expedition", "depense"),
+    ("SNDCLD", "Frais d'expedition", "depense"),
+    ("EXAPAQ", "Frais d'expedition", "depense"),
+    ("PACKHELP", "Emballages", "depense"),
+    ("ECOCARTON", "Emballages", "depense"),
+    ("TRIDOME", "Emballages", "depense"),
+    # Publicité et logiciels
+    ("FACEBK", "Publicite", "depense"),
+    ("META", "Publicite", "depense"),
+    ("SHOPIFY*", "Logiciels et abonnements", "depense"),
+    ("CLAUDE.AI", "Logiciels et abonnements", "depense"),
+    ("ELEVENLABS", "Logiciels et abonnements", "depense"),
+    ("MAKE.COM", "Logiciels et abonnements", "depense"),
+    ("CONTABO", "Logiciels et abonnements", "depense"),
+    ("IONOS", "Logiciels et abonnements", "depense"),
     ("GOOGLE", "Logiciels et abonnements", "depense"),
     ("OVH", "Logiciels et abonnements", "depense"),
-    ("CONTABO", "Logiciels et abonnements", "depense"),
-    ("CANVA", "Logiciels et abonnements", "depense"),
-    ("META", "Publicite", "depense"),
-    ("FACEBK", "Publicite", "depense"),
+    ("DEEMOS", "Logiciels et abonnements", "depense"),
     ("AMAZON", "Achats de materiel", "depense"),
-    ("ALIEXPRESS", "Achats de marchandises", "depense"),
-    ("COTISATION CARTE", "Frais bancaires", "depense"),
-    ("FRAIS", "Frais bancaires", "depense"),
-    ("COMMISSION", "Frais bancaires", "depense"),
-    ("VIR INST", "A classer", "depense"),
-    ("PAYPAL", "Versement PayPal", "recette"),
-    ("SUMUP", "Recette hors Shopify", "recette"),
 ]
+
+
+def _migrate(con):
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(transactions)")}
+    if "account" not in cols:
+        con.execute("ALTER TABLE transactions ADD COLUMN account TEXT NOT NULL DEFAULT 'Banque Populaire'")
 
 
 def init():
     with db() as con:
         con.executescript(SCHEMA)
+        _migrate(con)
         if not con.execute("SELECT 1 FROM category_rules LIMIT 1").fetchone():
             con.executemany(
                 "INSERT INTO category_rules(keyword,category,kind) VALUES(?,?,?)",

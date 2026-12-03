@@ -25,7 +25,7 @@ DEFAULTS = {
     "seuil_tva_majore": "93500",    # € seuil majoré
     "urssaf_frequency": "monthly",
 }
-NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel"}
+NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel", "Virement interne"}
 
 
 def get_settings(con) -> dict:
@@ -45,40 +45,61 @@ def _sum(con, sql, args):
     return con.execute(sql, args).fetchone()[0] or 0
 
 
-def summary(con, start: date, end: date) -> dict:
-    """Synthèse sur [start, end[."""
+def _levies(ca: int, s: dict) -> dict:
+    rate = lambda k: float(s[k]) / 100
+    cotis, cfp, cci = (round(ca * rate(k)) for k in ("cotisation_rate", "cfp_rate", "cci_rate"))
+    lib = round(ca * rate("liberatoire_rate")) if s["liberatoire_enabled"] == "1" else 0
+    return {"cotisations": cotis, "cfp": cfp, "cci": cci, "urssaf_total": cotis + cfp + cci,
+            "liberatoire": lib, "prelevements_total": cotis + cfp + cci + lib}
+
+
+def _month_core(con, start: date, end: date) -> dict:
+    """Un mois : CA = commandes Shopify (brut) ; à défaut, estimation par les versements
+    Stripe/PayPal reçus en banque (nets de frais, donc légèrement sous-évalués)."""
     a = (start.isoformat(), end.isoformat())
-    s = get_settings(con)
     shop_gross = _sum(con, "SELECT SUM(gross_cents) FROM orders WHERE paid_date>=? AND paid_date<?", a)
     shop_orders = _sum(con, "SELECT COUNT(*) FROM orders WHERE paid_date>=? AND paid_date<?", a)
     refunds = _sum(con, "SELECT SUM(cents) FROM refunds WHERE date>=? AND date<?", a)
     other = _sum(con, "SELECT SUM(amount_cents) FROM transactions WHERE kind='recette' AND amount_cents>0 AND date>=? AND date<?", a)
-    ca = shop_gross - refunds + other
-
-    rate = lambda k: float(s[k]) / 100
-    cotis = round(ca * rate("cotisation_rate"))
-    cfp = round(ca * rate("cfp_rate"))
-    cci = round(ca * rate("cci_rate"))
-    lib = round(ca * rate("liberatoire_rate")) if s["liberatoire_enabled"] == "1" else 0
-    urssaf_total = cotis + cfp + cci
-
-    exp_rows = con.execute(
+    proxy_src = _sum(con, "SELECT SUM(amount_cents) FROM transactions WHERE kind='payout' AND amount_cents>0 AND date>=? AND date<?", a)
+    use_proxy = shop_orders == 0 and shop_gross == 0 and proxy_src > 0
+    sales = proxy_src if use_proxy else shop_gross - refunds
+    exp = {r["category"]: r["c"] for r in con.execute(
         "SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='depense' "
-        "AND amount_cents<0 AND date>=? AND date<? GROUP BY category ORDER BY c DESC", a).fetchall()
-    expenses = [{"category": r["category"], "cents": r["c"]} for r in exp_rows]
+        "AND amount_cents<0 AND date>=? AND date<? GROUP BY category", a)}
+    return {"shop_gross": shop_gross, "shop_orders": shop_orders, "refunds": refunds,
+            "other_income": other, "bank_estimate": proxy_src if use_proxy else 0,
+            "estimated_months": [start.isoformat()[:7]] if use_proxy else [],
+            "sales": sales, "expenses": exp,
+            "unclassified": _sum(con, "SELECT COUNT(*) FROM transactions WHERE category='A classer' AND date>=? AND date<?", a)}
+
+
+def summary(con, start: date, end: date) -> dict:
+    """Synthèse sur [start, end[ (somme de mois civils complets)."""
+    s = get_settings(con)
+    cores, cur = [], start
+    while cur < end:
+        nxt = month_range(cur.year, cur.month)[1]
+        cores.append(_month_core(con, cur, min(nxt, end)))
+        cur = nxt
+    tot = {k: sum(c[k] for c in cores) for k in
+           ("shop_gross", "shop_orders", "refunds", "other_income", "bank_estimate", "sales", "unclassified")}
+    est = [m for c in cores for m in c["estimated_months"]]
+    exp: dict[str, int] = {}
+    for c in cores:
+        for k, v in c["expenses"].items():
+            exp[k] = exp.get(k, 0) + v
+    expenses = [{"category": k, "cents": v} for k, v in sorted(exp.items(), key=lambda kv: -kv[1])]
+    ca = tot["sales"] + tot["other_income"]
+    lev = _levies(ca, s)
     operating = sum(e["cents"] for e in expenses if e["category"] not in NON_OPERATING)
-    unclassified = _sum(con, "SELECT COUNT(*) FROM transactions WHERE category='A classer' AND date>=? AND date<?", a)
     return {
-        "start": a[0], "end": a[1],
-        "shop_gross": shop_gross, "shop_orders": shop_orders, "refunds": refunds,
-        "other_income": other, "ca": ca,
-        "cotisations": cotis, "cfp": cfp, "cci": cci, "urssaf_total": urssaf_total,
-        "liberatoire": lib, "prelevements_total": urssaf_total + lib,
-        "net_after_levies": ca - urssaf_total - lib,
+        "start": start.isoformat(), "end": end.isoformat(), **tot, "ca": ca, **lev,
+        "estimated_months": est, "ca_is_estimate": bool(est),
+        "net_after_levies": ca - lev["urssaf_total"] - lev["liberatoire"],
         "expenses": expenses, "operating_expenses": operating,
-        "indicative_result": ca - urssaf_total - lib - operating,
+        "indicative_result": ca - lev["prelevements_total"] - operating,
         "taxable_base": round(ca * (1 - float(s["abattement"]) / 100)),
-        "unclassified": unclassified,
     }
 
 
@@ -100,7 +121,7 @@ def missing_receipts(con, start: date, end: date):
     """Dépenses bancaires sans justificatif rattaché (hors prélèvements sociaux/fiscaux)."""
     rows = con.execute(
         """SELECT t.* FROM transactions t WHERE t.kind='depense' AND t.amount_cents<0
-           AND t.date>=? AND t.date<? AND t.category NOT IN ('Cotisations URSSAF','Impots','Frais bancaires','Prelevement personnel')
+           AND t.date>=? AND t.date<? AND t.category NOT IN ('Cotisations URSSAF','Impots','Frais bancaires','Prelevement personnel','Virement interne','Assurance')
            AND NOT EXISTS (SELECT 1 FROM receipts r WHERE r.tx_id=t.id)
            ORDER BY t.date""", (start.isoformat(), end.isoformat())).fetchall()
     return [dict(r) for r in rows]
@@ -140,6 +161,9 @@ def alerts(con, today: date) -> list[dict]:
             out.append({"level": "danger", "text": f"CA {today.year} à {pct:.0f} % du {name}."})
         elif pct >= 70:
             out.append({"level": "warning", "text": f"CA {today.year} à {pct:.0f} % du {name}."})
+    if ys["estimated_months"]:
+        out.append({"level": "info", "text": "CA estimé d'après les versements Stripe/PayPal (nets de frais) pour : "
+                    + ", ".join(ys["estimated_months"]) + ". Importez l'export des commandes Shopify pour le CA exact."})
     miss = missing_receipts(con, date(today.year, 1, 1), today + timedelta(days=1))
     if miss:
         out.append({"level": "warning", "text": f"{len(miss)} dépense(s) sans justificatif."})

@@ -266,6 +266,7 @@ async function pRap(el) {
 const LAB = {cotisation_rate: "Cotisations sociales (% du CA)", cfp_rate: "Formation professionnelle (%)", cci_rate: "Taxe chambre (%)",
   liberatoire_enabled: "Versement libératoire (1 = oui, 0 = non)", liberatoire_rate: "Taux libératoire (%)", abattement: "Abattement BIC (%)",
   plafond_ca: "Plafond CA micro-BIC (€)", seuil_tva: "Seuil franchise TVA (€)", seuil_tva_majore: "Seuil TVA majoré (€)",
+  card_fee_pct: "Frais de carte estimés (% du CA)", card_fee_fixed: "Frais de carte fixes (€ par commande)",
   acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)"};
 async function pSet(el) {
   const s = await api("/settings"), rules = await api("/rules");

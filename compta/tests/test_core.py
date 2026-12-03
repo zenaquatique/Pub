@@ -21,9 +21,10 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 def con():
     db.init()
     with db.db() as c:
-        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports"):
+        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements"):
             c.execute(f"DELETE FROM {t}")
-        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('acre_end','')")  # pas d'ACRE sauf test dédié
+        c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+                      [("acre_end", ""), ("card_fee_pct", "0"), ("card_fee_fixed", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
         yield c
 
 
@@ -448,3 +449,13 @@ def test_acre_reduces_levies_until_end_date(con):
 def test_cash_deposit_is_not_revenue(con):
     bank.import_rows(con, [{"date": "2026-04-03", "label": "DEPOT D'ESPECES", "amount_cents": 55000}])
     assert fiscal.month_summary(con, 2026, 4)["other_income"] == 0
+
+
+def test_card_fees_estimated(con):
+    con.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", [("card_fee_pct", "1.5"), ("card_fee_fixed", "0.25")])
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES('2026-05',38,102590)")
+    con.commit()
+    m = fiscal.month_summary(con, 2026, 5)
+    fee = {e["category"]: e["cents"] for e in m["expenses"]}["Frais de paiement (estimes)"]
+    assert fee == round(102590 * 0.015) + 38 * 25      # 1,5 % + 0,25 € par commande
+    assert m["operating_expenses"] == fee

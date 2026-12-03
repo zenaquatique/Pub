@@ -52,20 +52,42 @@ const monthPicker = (id) => `<input type="month" id="${id}" value="${MONTH}" sty
 // ---------- Tableau de bord ----------
 async function pDash(el) {
   const d = await api("/dashboard"), m = d.month, y = d.year;
-  const mx = Math.max(1, ...y.months.map(x => x.ca));
-  const bars = y.months.map((x, i) => `<g><rect x="${i * 30 + 4}" y="${90 - x.ca / mx * 80}" width="22" height="${x.ca / mx * 80}" rx="3" fill="#0b6e8a"/>
-    <text x="${i * 30 + 15}" y="104" font-size="8" text-anchor="middle" fill="#6a7c84">${["jan","fév","mar","avr","mai","juin","juil","août","sep","oct","nov","déc"][i]}</text></g>`).join("");
+  const MC = ["jan","fév","mar","avr","mai","juin","juil","août","sep","oct","nov","déc"];
+  const curM = new Date(d.today).getMonth();
+  const series = [["CA", "#0b6e8a", x => x.ca], ["Charges", "#d97706", x => x.operating_expenses],
+    ["Cotisations + impôt", "#7c3aed", x => x.prelevements_total], ["Bénéfice", "#16a34a", x => x.indicative_result]];
+  const vals = series.flatMap(([, , f]) => y.months.slice(0, curM + 1).map(f));
+  const hi = Math.max(1, ...vals), lo = Math.min(0, ...vals), H = 150, W = 340, X0 = 22;
+  const yy = v => 10 + (hi - v) / (hi - lo) * H, xx = i => X0 + i * (W - X0) / 11;
+  const lines = series.map(([, c, f]) => `<polyline fill="none" stroke="${c}" stroke-width="2" points="${y.months.slice(0, curM + 1).map((m, i) => xx(i) + "," + yy(f(m))).join(" ")}"/>` +
+    y.months.slice(0, curM + 1).map((m, i) => `<circle cx="${xx(i)}" cy="${yy(f(m))}" r="2.2" fill="${c}"/>`).join("")).join("");
+  const grid = [0, .25, .5, .75, 1].map(t => { const v = lo + (hi - lo) * t; return `<line x1="${X0}" x2="${W + 10}" y1="${yy(v)}" y2="${yy(v)}" stroke="#e3e9ec"/><text x="${X0 - 3}" y="${yy(v) + 3}" font-size="7" text-anchor="end" fill="#6a7c84">${Math.round(v / 100000) / 10}k</text>`; }).join("");
+  const xl = MC.map((n, i) => `<text x="${xx(i)}" y="${H + 24}" font-size="7.5" text-anchor="middle" fill="#6a7c84">${n}</text>`).join("");
+  const legend = series.map(([n, c]) => `<span style="margin-right:.8rem;white-space:nowrap"><i style="display:inline-block;width:.8rem;height:.25rem;background:${c};vertical-align:middle;margin-right:.25rem"></i>${n}</span>`).join("");
+  const chart = `<svg viewBox="0 0 ${W + 14} ${H + 30}" width="100%">${grid}${xl}${lines}</svg><div class="mut" style="font-size:.85rem">${legend}</div>`;
+  const rows = y.months.slice(0, curM + 1).map((m, i) => `<tr><td>${MOIS[i]}${m.ca_is_estimate ? " *" : ""}</td><td class="n">${eur(m.ca)}</td><td class="n">${eur(m.operating_expenses)}</td>
+    <td class="n">${eur(m.prelevements_total)}</td><td class="n ${m.indicative_result < 0 ? "neg" : "pos"}"><b>${eur(m.indicative_result)}</b></td></tr>`).join("");
+  const tot = `<tr><td><b>Total ${new Date(d.today).getFullYear()}</b></td><td class="n"><b>${eur(y.ca)}</b></td><td class="n"><b>${eur(y.operating_expenses)}</b></td>
+    <td class="n"><b>${eur(y.prelevements_total)}</b></td><td class="n ${y.indicative_result < 0 ? "neg" : "pos"}"><b>${eur(y.indicative_result)}</b></td></tr>`;
   const pct = Math.min(100, y.ca / y.plafond * 100), pt = Math.min(100, y.ca / y.seuil_tva * 100);
   el.innerHTML = `
   ${d.alerts.map(a => `<div class="alert ${a.level}">${esc(a.text)}
-     ${a.declare_key ? `<button class="sec" data-dk="${a.declare_key}">Marquer comme déclaré</button>` : ""}</div>`).join("")}
+     ${a.declare_key ? `<p style="margin:.5rem 0 0"><a class="btn pri" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Déclarer sur autoentrepreneur.urssaf.fr ↗</a>
+     <button class="sec" data-dk="${a.declare_key}">Marquer comme déclaré</button></p>` : ""}</div>`).join("")}
   <div class="grid">
     <div class="card kpi"><div class="l">CA ${MOIS[new Date(d.today).getMonth()]}</div><div class="v">${eur(m.ca)}</div><div class="l">${m.shop_orders} commande(s) Shopify</div></div>
     <div class="card kpi"><div class="l">À payer URSSAF + impôt (mois)</div><div class="v">${eur(m.prelevements_total)}</div></div>
     <div class="card kpi"><div class="l">CA ${new Date(d.today).getFullYear()}</div><div class="v">${eur(y.ca)}</div></div>
     <div class="card kpi"><div class="l">Résultat indicatif (année)</div><div class="v ${y.indicative_result < 0 ? "neg" : "pos"}">${eur(y.indicative_result)}</div></div>
   </div>
-  <div class="card"><h2>CA mensuel</h2><svg viewBox="0 0 364 110" width="100%">${bars}</svg></div>
+  <div class="card"><h2>Évolution mois par mois</h2>${chart}</div>
+  <div class="card"><h2>Résultats de chaque mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Charges</th><th class="n">Cotis. + impôt</th><th class="n">Bénéfice</th></tr>${rows}${tot}</table></div>
+    <p class="mut" style="font-size:.85rem">Bénéfice = CA − charges d'exploitation − cotisations URSSAF/CFP/CCI − versement libératoire (indicatif). * CA estimé d'après les versements bancaires.</p></div>
+  <div class="card"><h2>Mes démarches</h2><div class="row">
+    <a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Déclarer / payer l'URSSAF ↗</a>
+    <a class="btn" href="https://www.impots.gouv.fr/" target="_blank" rel="noopener">impots.gouv.fr ↗</a>
+    <a class="btn" href="https://s1aeuj-nn.myshopify.com/admin" target="_blank" rel="noopener">Shopify ↗</a></div>
+    <p class="mut" style="font-size:.85rem">Avec le versement libératoire, l'impôt se paie en même temps que les cotisations, sur le site de l'URSSAF.</p></div>
   <div class="card"><h2>Seuils de l'année</h2>
     <div class="row mut">Plafond micro-BIC ${eur(y.plafond)} — ${pct.toFixed(1)} %</div><div class="bar"><i style="width:${pct}%"></i></div>
     <div class="row mut" style="margin-top:.6rem">Franchise de TVA ${eur(y.seuil_tva)} — ${pt.toFixed(1)} %</div><div class="bar"><i style="width:${pt}%"></i></div></div>`;

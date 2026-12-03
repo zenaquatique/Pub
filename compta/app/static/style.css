@@ -29,3 +29,5 @@ label{display:block;margin:.5rem 0 .2rem;color:var(--mut);font-size:.85rem}
 #toast.show{opacity:1}
 .bar{height:8px;background:var(--bd);border-radius:4px;overflow:hidden}.bar>i{display:block;height:100%;background:var(--p)}
 @media(max-width:600px){main{padding:.6rem}th,td{padding:.35rem .3rem}}
+
+a.btn{display:inline-block;padding:.5rem .8rem;border:1px solid var(--bd);border-radius:7px;background:#fff;color:var(--p);text-decoration:none}a.btn.pri{background:var(--p);color:#fff;border-color:var(--p)}

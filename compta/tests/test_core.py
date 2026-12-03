@@ -370,3 +370,22 @@ def test_amex_statement_covers_settlement_without_double_count(con):
     assert may["operating_expenses"] == 0                       # plus de double emploi
     assert apr["operating_expenses"] == 50000 - 1000            # Airbnb = personnel (ignoré), remboursement déduit
     assert apr["other_income"] == 0 and may["other_income"] == 0  # un crédit de carte n'est jamais du CA
+
+
+def test_owner_answers_rules(con):
+    rows = [{"date": "2026-07-24", "label": "Vir Inst Mme Sophie Achard", "amount_cents": 26429},
+            {"date": "2026-11-06", "label": "TELE FAUBOURG", "amount_cents": 13503},
+            {"date": "2026-11-30", "label": "Plantes", "amount_cents": -44690},
+            {"date": "2026-04-04", "label": "Ludivine Gosse", "amount_cents": -35000},
+            {"date": "2026-05-24", "label": "EPC*EPIC GAMES STORE", "amount_cents": -639},
+            {"date": "2026-09-22", "label": "ALIBABA.COM SINGAPORE", "amount_cents": -1686},
+            {"date": "2026-04-03", "label": "DEPOT D'ESPECES", "amount_cents": 55000}]
+    bank.import_rows(con, rows)
+    got = {r["label"][:10]: (r["category"], r["kind"]) for r in con.execute("SELECT * FROM transactions")}
+    assert got["Vir Inst M"][1] == "ignore" and got["TELE FAUBO"][1] == "ignore"   # ni vente ni CA
+    assert got["Plantes"] == ("Achats de marchandises", "depense")
+    assert got["Ludivine G"] == ("Prestations et services", "depense")
+    assert got["EPC*EPIC G"][1] == "ignore"
+    assert got["ALIBABA.CO"][0] == "Achats de marchandises"
+    assert got["DEPOT D'ES"] == ("A classer", "recette")  # inconnu : reste visible, compté par prudence
+    assert fiscal.month_summary(con, 2026, 7)["other_income"] == 0

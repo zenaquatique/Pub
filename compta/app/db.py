@@ -82,6 +82,18 @@ DEFAULT_RULES = [
     ("LECLERC", "Personnel (a verifier)", "ignore"),
     ("CHAMPION", "Personnel (a verifier)", "ignore"),
     ("LIDL", "Personnel (a verifier)", "ignore"),
+    ("EPIC GAMES", "Personnel (a verifier)", "ignore"),
+    ("APPLE.COM", "Personnel (a verifier)", "ignore"),
+    # Réponses d'Owen
+    ("SOPHIE ACHARD", "Remboursement perso (Airbnb)", "ignore"),     # 264,29 € = séjour Airbnb avancé sur l'Amex
+    ("TELE FAUBOURG", "Salaire CDD (hors activite)", "ignore"),      # salaire arrivé sur le mauvais compte
+    ("LUDIVINE GOSSE", "Prestations et services", "depense"),
+    ("PLANTES", "Achats de marchandises", "depense"),
+    ("ALIEXPRESS", "Achats de marchandises", "depense"),
+    ("ALIPAY", "Achats de marchandises", "depense"),
+    ("ALIBABA", "Achats de marchandises", "depense"),
+    ("CDISCOUNT", "Achats de marchandises", "depense"),
+    ("LEBONCOIN", "Achats de marchandises", "depense"),
     ("ANTHROPIC", "Logiciels et abonnements", "depense"),
     ("GOOGLE*ADS", "Publicite", "depense"),
     ("GOOGLE *ADS", "Publicite", "depense"),

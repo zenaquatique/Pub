@@ -64,7 +64,7 @@ async function pDash(el) {
   const yy = v => 10 + (hi - v) / (hi - lo) * H, xx = i => X0 + i * (W - X0) / 11;
   const lines = series.map(([, c, f]) => `<polyline fill="none" stroke="${c}" stroke-width="2" points="${y.months.slice(0, curM + 1).map((m, i) => xx(i) + "," + yy(f(m))).join(" ")}"/>` +
     y.months.slice(0, curM + 1).map((m, i) => `<circle cx="${xx(i)}" cy="${yy(f(m))}" r="2.2" fill="${c}"/>`).join("")).join("");
-  const grid = [0, .25, .5, .75, 1].map(t => { const v = lo + (hi - lo) * t; return `<line x1="${X0}" x2="${W + 10}" y1="${yy(v)}" y2="${yy(v)}" stroke="#e3e9ec"/><text x="${X0 - 3}" y="${yy(v) + 3}" font-size="7" text-anchor="end" fill="#6a7c84">${Math.round(v / 100000) / 10}k</text>`; }).join("");
+  const grid = [0, .25, .5, .75, 1].map(t => { const v = lo + (hi - lo) * t; return `<line x1="${X0}" x2="${W + 10}" y1="${yy(v)}" y2="${yy(v)}" stroke="#e3e9ec"/><text x="${X0 - 3}" y="${yy(v) + 3}" font-size="7" text-anchor="end" fill="#6a7c84">${Math.round(v / 10000) / 10}k</text>`; }).join("");
   const xl = MC.map((n, i) => `<text x="${xx(i)}" y="${H + 24}" font-size="7.5" text-anchor="middle" fill="#6a7c84">${n}</text>`).join("");
   const legend = series.map(([n, c]) => `<span style="margin-right:.8rem;white-space:nowrap"><i style="display:inline-block;width:.8rem;height:.25rem;background:${c};vertical-align:middle;margin-right:.25rem"></i>${n}</span>`).join("");
   const chart = `<svg viewBox="0 0 ${W + 14} ${H + 30}" width="100%">${grid}${xl}${lines}</svg><div class="mut" style="font-size:.85rem">${legend}</div>`;

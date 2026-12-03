@@ -67,6 +67,11 @@ def _month_core(con, start: date, end: date) -> dict:
     exp = {r["category"]: r["c"] for r in con.execute(
         "SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='depense' "
         "AND amount_cents<0 AND date>=? AND date<? GROUP BY category", a)}
+    # Règlement mensuel Amex : compté seulement si le détail des achats Amex n'est pas importé ce mois-là.
+    if not con.execute("SELECT 1 FROM transactions WHERE account='American Express' AND date>=? AND date<? LIMIT 1", a).fetchone():
+        for r in con.execute("SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='settlement' "
+                             "AND amount_cents<0 AND date>=? AND date<? GROUP BY category", a):
+            exp[r["category"]] = exp.get(r["category"], 0) + r["c"]
     return {"shop_gross": shop_gross, "shop_orders": shop_orders, "refunds": refunds,
             "other_income": other, "bank_estimate": proxy_src if use_proxy else 0,
             "estimated_months": [start.isoformat()[:7]] if use_proxy else [],

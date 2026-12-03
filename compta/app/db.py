@@ -67,8 +67,11 @@ DEFAULT_RULES = [
     ("OWEN GURY", "Virement interne", "ignore"),
     ("GURY OWEN", "Virement interne", "ignore"),
     ("VIREMENT VERS OWEN", "Virement interne", "ignore"),
-    ("AMERICAN EXPRESS", "Virement interne", "ignore"),
-    ("AMEX", "Virement interne", "ignore"),
+    # Prélèvement mensuel de la carte American Express (différé) : règlement du relevé de carte.
+    # Compté comme dépense seulement si le détail Amex n'est pas importé (sinon double emploi).
+    ("AMERICAN EXPRESS", "Carte American Express", "settlement"),
+    ("AMEX", "Carte American Express", "settlement"),
+    ("FRAIS PRLV IMPAYE", "Frais bancaires", "depense"),
     ("FORTUNEO", "Virement interne", "ignore"),
     ("RETRAIT D'ESPECES", "Prelevement personnel", "ignore"),
     # Encaissements des ventes en ligne (Stripe / PayPal) : rapprochement uniquement,

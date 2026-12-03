@@ -178,7 +178,7 @@ def categorize(con, label: str, amount_cents: int) -> tuple[str, str]:
         if r["keyword"].upper() in up:
             kind = r["kind"]
             # Une règle « dépense » ne s'applique pas à un crédit et inversement.
-            if kind == "depense" and amount_cents > 0:
+            if kind in ("depense", "settlement") and amount_cents > 0:
                 continue
             if kind in ("recette", "payout") and amount_cents < 0:
                 continue
@@ -189,23 +189,62 @@ def categorize(con, label: str, amount_cents: int) -> tuple[str, str]:
 
 
 def import_rows(con, rows: list[dict], account: str = "Banque Populaire") -> dict:
-    """Insère sans doublon (empreinte date+libellé+montant+n° d'occurrence)."""
-    seen: dict[str, int] = {}
-    added = dups = skipped = 0
+    """Insère sans doublon, y compris si deux exports se chevauchent ou ont des libellés différents.
+
+    Pour chaque (compte, date, montant) : si le fichier contient n opérations et la base en a déjà m,
+    on n'ajoute que les n-m manquantes. Deux achats réellement identiques le même jour sont donc
+    conservés, et un ré-import (même partiel) n'ajoute rien.
+    """
+    groups: dict[tuple, list[dict]] = {}
+    skipped = 0
     for r in rows:
         if r["date"] < config.HISTORY_START:
             skipped += 1
             continue
-        base = f"{account}|{r['date']}|{r['label']}|{r['amount_cents']}"
-        seen[base] = seen.get(base, 0) + 1
-        uid = hashlib.sha256(f"{base}|{seen[base]}".encode()).hexdigest()[:32]
-        cat, kind = categorize(con, r["label"], r["amount_cents"])
-        cur = con.execute(
-            "INSERT OR IGNORE INTO transactions(uid,date,label,amount_cents,category,kind,account) "
-            "VALUES(?,?,?,?,?,?,?)", (uid, r["date"], r["label"], r["amount_cents"], cat, kind, account))
-        added += cur.rowcount
-        dups += 1 - cur.rowcount
+        groups.setdefault((r["date"], r["amount_cents"]), []).append(r)
+    added = dups = 0
+    for (d, amt), lst in groups.items():
+        have = con.execute("SELECT COUNT(*) FROM transactions WHERE account=? AND date=? AND amount_cents=?",
+                           (account, d, amt)).fetchone()[0]
+        for i, r in enumerate(lst):
+            if i < have:
+                dups += 1
+                continue
+            uid = hashlib.sha256(f"{account}|{d}|{amt}|{i}".encode()).hexdigest()[:32]
+            cat, kind = categorize(con, r["label"], amt)
+            cur = con.execute(
+                "INSERT OR IGNORE INTO transactions(uid,date,label,amount_cents,category,kind,account) "
+                "VALUES(?,?,?,?,?,?,?)", (uid, d, r["label"], amt, cat, kind, account))
+            added += cur.rowcount
+            dups += 1 - cur.rowcount
     return {"added": added, "duplicates": dups, "before_history_start": skipped}
+
+
+def match_internal_transfers(con, window_days: int = 3) -> int:
+    """Repère les virements entre vos comptes même quand le libellé ne le dit pas :
+    un débit et un crédit de même montant, sur deux comptes différents, à quelques jours d'écart,
+    sans ambiguïté. Les deux lignes passent en « Virement interne » (ignoré)."""
+    from datetime import date as _d, timedelta
+    pending = con.execute("SELECT * FROM transactions WHERE category='A classer'").fetchall()
+    credits = [t for t in pending if t["amount_cents"] > 0]
+    debits = [t for t in pending if t["amount_cents"] < 0]
+
+    def near(a, b):
+        return (a["account"] != b["account"] and a["amount_cents"] == -b["amount_cents"]
+                and abs((_d.fromisoformat(a["date"]) - _d.fromisoformat(b["date"])).days) <= window_days)
+
+    n = 0
+    for c in credits:
+        cands = [d for d in debits if near(c, d)]
+        if len(cands) != 1:
+            continue
+        d = cands[0]
+        if len([x for x in credits if near(x, d)]) != 1:  # ambiguïté dans l'autre sens
+            continue
+        con.execute("UPDATE transactions SET category='Virement interne',kind='ignore' WHERE id IN (?,?)",
+                    (c["id"], d["id"]))
+        n += 1
+    return n
 
 
 def reapply_rules(con) -> int:

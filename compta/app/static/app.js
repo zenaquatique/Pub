@@ -85,7 +85,7 @@ async function pTx(el) {
     const f = $("#bf").files[0]; if (!f) return toast("Choisissez un fichier");
     const fd = new FormData(); fd.append("file", f); fd.append("account", $("#ba").value);
     const r = await api("/bank/import", {method: "POST", body: fd});
-    $("#bres").innerHTML = `<div class="alert info">${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`;
+    $("#bres").innerHTML = `<div class="alert info">${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Virements internes repérés : ${r.internal_transfers_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`;
     load();
   });
   const cats = (await api("/dashboard")).categories;
@@ -97,7 +97,7 @@ async function pTx(el) {
     $("#tl").innerHTML = `<table><tr><th>Date</th><th>Libellé</th><th>Compte</th><th>Catégorie</th><th>Type</th><th class="n">Montant</th><th>PJ</th></tr>` +
       rows.map(t => `<tr><td>${dfr(t.date)}</td><td>${esc(t.label)}</td><td class="mut">${esc((t.account||"").split(" ")[0])}</td>
       <td><input list="cl" value="${esc(t.category)}" data-id="${t.id}" data-f="category" size="16"></td>
-      <td><select data-id="${t.id}" data-f="kind">${["recette","depense","payout","ignore"].map(k => `<option ${k === t.kind ? "selected" : ""}>${k}</option>`).join("")}</select></td>
+      <td><select data-id="${t.id}" data-f="kind">${["recette","depense","payout","ignore","settlement"].map(k => `<option ${k === t.kind ? "selected" : ""}>${k}</option>`).join("")}</select></td>
       <td class="n ${t.amount_cents < 0 ? "neg" : "pos"}">${eur(t.amount_cents)}</td>
       <td>${t.receipts ? '<span class="tag good">✓</span>' : (t.amount_cents < 0 ? '<span class="tag bad">manque</span>' : "")}</td></tr>`).join("") +
       `</table><datalist id="cl">${[...new Set([...cats, "A classer", "Cotisations URSSAF", "Impots", "Versement Shopify", "Versement Stripe", "Versement PayPal", "Virement interne", "Prelevement personnel"])].map(c => `<option>${esc(c)}</option>`).join("")}</datalist>`;

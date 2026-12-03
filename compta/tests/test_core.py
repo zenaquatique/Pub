@@ -260,3 +260,51 @@ def test_accounts_do_not_collide(con):
     assert bank.import_rows(con, r, "Banque Populaire")["added"] == 1
     assert bank.import_rows(con, r, "Fortuneo")["added"] == 1
     assert bank.import_rows(con, r, "Fortuneo")["added"] == 0
+
+
+def test_overlapping_exports_do_not_double_count(con):
+    mois1 = [{"date": "2026-04-02", "label": "STRIPE", "amount_cents": 5000},
+             {"date": "2026-04-02", "label": "CB X", "amount_cents": -1350},
+             {"date": "2026-04-02", "label": "CB X", "amount_cents": -1350}]
+    assert bank.import_rows(con, mois1)["added"] == 3
+    # Même période réexportée avec d'autres libellés (PDF puis CSV) + une nouvelle ligne : seule la nouvelle est ajoutée.
+    mois1b = [{"date": "2026-04-02", "label": "VIR STRIPE PAYOUT", "amount_cents": 5000},
+              {"date": "2026-04-02", "label": "CARTE X FR", "amount_cents": -1350},
+              {"date": "2026-04-02", "label": "CARTE X FR", "amount_cents": -1350},
+              {"date": "2026-04-03", "label": "NOUVEAU", "amount_cents": -100}]
+    res = bank.import_rows(con, mois1b)
+    assert res["added"] == 1 and res["duplicates"] == 3
+    # Un 3e achat identique le même jour (vraie opération en plus) est bien ajouté.
+    assert bank.import_rows(con, mois1b + [{"date": "2026-04-02", "label": "CARTE X FR", "amount_cents": -1350}])["added"] == 1
+
+
+def test_internal_transfer_does_not_swallow_the_real_payment(con):
+    bp = [{"date": "2026-05-07", "label": "VIREMENT SORTANT", "amount_cents": -23400},
+          {"date": "2026-05-09", "label": "ACHAT AMBIGU", "amount_cents": -5000}]
+    fo = [{"date": "2026-05-07", "label": "VIREMENT ENTRANT", "amount_cents": 23400},
+          {"date": "2026-05-07", "label": "Prlv Urssaf D'aquitaine", "amount_cents": -23400},
+          {"date": "2026-05-04", "label": "Prlv American Express Carte-Fran", "amount_cents": -95558}]
+    bank.import_rows(con, bp, "Banque Populaire")
+    bank.import_rows(con, fo, "Fortuneo")
+    # Le prélèvement URSSAF est déjà classé : seul le couple virement sortant/entrant de 234 € est interne.
+    assert bank.match_internal_transfers(con) == 1
+    got = {r["label"]: (r["category"], r["kind"]) for r in con.execute("SELECT * FROM transactions")}
+    assert got["VIREMENT SORTANT"] == ("Virement interne", "ignore") == got["VIREMENT ENTRANT"]
+    assert got["ACHAT AMBIGU"] == ("A classer", "depense")
+    assert got["Prlv Urssaf D'aquitaine"] == ("Cotisations URSSAF", "depense")
+    assert got["Prlv American Express Carte-Fran"] == ("Carte American Express", "settlement")
+
+
+def test_unambiguous_transfer_pair_detected(con):
+    bank.import_rows(con, [{"date": "2026-10-29", "label": "VIREMENT X", "amount_cents": -17300}], "Banque Populaire")
+    bank.import_rows(con, [{"date": "2026-10-29", "label": "VIREMENT Y", "amount_cents": 17300}], "Fortuneo")
+    assert bank.match_internal_transfers(con) == 1
+    assert fiscal.month_summary(con, 2026, 10)["other_income"] == 0  # le crédit n'est plus compté comme recette
+
+
+def test_amex_settlement_counted_only_without_detail(con):
+    bank.import_rows(con, [{"date": "2026-05-04", "label": "Prlv American Express Carte-Fran", "amount_cents": -95558}], "Fortuneo")
+    assert fiscal.month_summary(con, 2026, 5)["operating_expenses"] == 95558  # estimation via le règlement
+    bank.import_rows(con, [{"date": "2026-05-12", "label": "FACEBK ADS", "amount_cents": -5000}], "American Express")
+    may = fiscal.month_summary(con, 2026, 5)
+    assert may["operating_expenses"] == 5000  # détail Amex importé : le règlement n'est plus compté

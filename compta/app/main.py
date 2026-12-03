@@ -14,7 +14,7 @@ from . import bank, config, db, fiscal, jobs, receipts, reports, security, shopi
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
 MAX_PDF = 20 * 1024 * 1024
-KINDS = {"recette", "depense", "payout", "ignore"}
+KINDS = {"recette", "depense", "payout", "ignore", "settlement"}
 
 
 @asynccontextmanager
@@ -170,6 +170,7 @@ async def bank_import(file: UploadFile = File(...), account: str = Form("Banque 
         raise HTTPException(422, "Aucune transaction trouvée dans ce fichier.")
     with db.db() as con:
         res = bank.import_rows(con, rows, account.strip()[:40] or "Banque Populaire")
+        res["internal_transfers_matched"] = bank.match_internal_transfers(con)
         res["payouts_matched"] = shopify.match_payouts(con)["matched"]
         res["receipts_matched"] = receipts.match_all(con)
     res["rows_in_file"] = len(rows)

@@ -44,7 +44,7 @@ function loginView(root) {
     await api("/login", {method: "POST", json: {email: $("#em").value, password: $("#pw").value, code: $("#cd").value.replace(/\D/g, "")}});
     ME = null; render();
   });
-  $("#go").onclick = go; $("#cd").onkeydown = e => e.key === "Enter" && go();
+  $("#go").onclick = go; $("#cd").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
 }
 
 const monthPicker = (id) => `<input type="month" id="${id}" value="${MONTH}" style="max-width:11rem">`;

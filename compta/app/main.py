@@ -428,7 +428,11 @@ def put_settings(body: dict, uid: int = Auth):
             if k not in fiscal.DEFAULTS:
                 raise HTTPException(400, f"Réglage inconnu : {k}")
             v = str(v).replace(",", ".")
-            if k == "urssaf_frequency":
+            if k == "acre_end":
+                import re as _re
+                if v != "" and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                    raise HTTPException(400, "Date ACRE : AAAA-MM-JJ (ou vide)")
+            elif k == "urssaf_frequency":
                 if v not in ("monthly", "quarterly"):
                     raise HTTPException(400, "Fréquence invalide")
             else:

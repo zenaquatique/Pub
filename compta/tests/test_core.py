@@ -23,6 +23,7 @@ def con():
     with db.db() as c:
         for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports"):
             c.execute(f"DELETE FROM {t}")
+        c.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('acre_end','')")  # pas d'ACRE sauf test dédié
         yield c
 
 
@@ -432,3 +433,13 @@ def test_urssaf_tracking(con):
     t = fiscal.urssaf_tracking(con, 2026)
     assert len(t["months"]) == 12 and t["months"][1]["paid"] == 10000
     assert t["months"][11]["paid_cum"] == 15000 and len(t["payments"]) == 2
+
+
+def test_acre_reduces_levies_until_end_date(con):
+    bank.import_rows(con, [{"date": "2026-03-10", "label": "SHOPIFY PAYOUT", "amount_cents": 100000}])
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('acre_end','2026-03-31')")
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,total_cents) VALUES('2026-03',100000),('2026-04',100000)")
+    con.commit()
+    mar, apr = fiscal.month_summary(con, 2026, 3), fiscal.month_summary(con, 2026, 4)
+    assert mar["cotisations"] == 6150 and apr["cotisations"] == 12300
+    assert fiscal.summary(con, __import__("datetime").date(2026, 3, 1), __import__("datetime").date(2026, 5, 1))["cotisations"] == 18450

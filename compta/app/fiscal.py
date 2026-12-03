@@ -24,6 +24,8 @@ DEFAULTS = {
     "seuil_tva": "85000",           # € seuil franchise de TVA (vente)
     "seuil_tva_majore": "93500",    # € seuil majoré
     "urssaf_frequency": "monthly",
+    "acre_end": "2026-03-31",       # fin de l'ACRE (AAAA-MM-JJ, vide = pas d'ACRE)
+    "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }
 COGS = {"Achats de marchandises", "Frais d'expedition", "Emballages"}  # coût direct des produits vendus
 NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel", "Virement interne"}
@@ -44,6 +46,14 @@ def month_range(year: int, month: int):
 
 def _sum(con, sql, args):
     return con.execute(sql, args).fetchone()[0] or 0
+
+
+def _settings_for(s: dict, month_start: date) -> dict:
+    """Réglages applicables à un mois : taux de cotisations réduit pendant l'ACRE."""
+    end = s.get("acre_end", "")
+    if end and month_start.isoformat() <= end:
+        return {**s, "cotisation_rate": s["acre_cotisation_rate"]}
+    return s
 
 
 def _levies(ca: int, s: dict) -> dict:
@@ -91,10 +101,11 @@ def _month_core(con, start: date, end: date) -> dict:
 def summary(con, start: date, end: date) -> dict:
     """Synthèse sur [start, end[ (somme de mois civils complets)."""
     s = get_settings(con)
-    cores, cur = [], start
+    cores, starts, cur = [], [], start
     while cur < end:
         nxt = month_range(cur.year, cur.month)[1]
         cores.append(_month_core(con, cur, min(nxt, end)))
+        starts.append(cur)
         cur = nxt
     tot = {k: sum(c[k] for c in cores) for k in
            ("shop_gross", "shop_orders", "refunds", "other_income", "bank_estimate", "sales", "unclassified")}
@@ -105,7 +116,8 @@ def summary(con, start: date, end: date) -> dict:
             exp[k] = exp.get(k, 0) + v
     expenses = [{"category": k, "cents": v} for k, v in sorted(exp.items(), key=lambda kv: -kv[1])]
     ca = tot["sales"] + tot["other_income"]
-    lev = _levies(ca, s)
+    levs = [_levies(c["sales"] + c["other_income"], _settings_for(s, d)) for c, d in zip(cores, starts)]
+    lev = {k: sum(l[k] for l in levs) for k in levs[0]} if levs else _levies(0, s)
     operating = sum(e["cents"] for e in expenses if e["category"] not in NON_OPERATING)
     cogs = sum(e["cents"] for e in expenses if e["category"] in COGS)
     return {

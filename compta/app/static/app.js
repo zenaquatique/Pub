@@ -265,7 +265,8 @@ async function pRap(el) {
 // ---------- Réglages ----------
 const LAB = {cotisation_rate: "Cotisations sociales (% du CA)", cfp_rate: "Formation professionnelle (%)", cci_rate: "Taxe chambre (%)",
   liberatoire_enabled: "Versement libératoire (1 = oui, 0 = non)", liberatoire_rate: "Taux libératoire (%)", abattement: "Abattement BIC (%)",
-  plafond_ca: "Plafond CA micro-BIC (€)", seuil_tva: "Seuil franchise TVA (€)", seuil_tva_majore: "Seuil TVA majoré (€)"};
+  plafond_ca: "Plafond CA micro-BIC (€)", seuil_tva: "Seuil franchise TVA (€)", seuil_tva_majore: "Seuil TVA majoré (€)",
+  acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)"};
 async function pSet(el) {
   const s = await api("/settings"), rules = await api("/rules");
   el.innerHTML = `<div class="card"><h2>Taux et seuils</h2><p class="mut">À vérifier chaque année sur autoentrepreneur.urssaf.fr (valeurs par défaut : vente de marchandises).</p>

@@ -302,9 +302,71 @@ def test_unambiguous_transfer_pair_detected(con):
     assert fiscal.month_summary(con, 2026, 10)["other_income"] == 0  # le crédit n'est plus compté comme recette
 
 
-def test_amex_settlement_counted_only_without_detail(con):
+def _amex_pdf(period_end_text, header_totals, rows):
+    """Relevé Amex factice : date x=14, détail x=101, montant x≈490 ; « CR » imprimé à part sous le montant."""
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=(595.2, 841.7))
+    c.drawString(72, 799, "La Gold Card American Express")
+    c.drawString(84, 650, header_totals)
+    c.drawString(14, 629, period_end_text)
+    c.drawString(14, 531, "Opérations pour OWEN GURY")
+    y = 505
+    for d, label, cents, credit in rows:
+        c.drawString(14, y, f"{d} {d}"); c.drawString(101, y - 1, label)
+        c.drawRightString(520, y, f"{abs(cents) / 100:.2f}".replace(".", ","))
+        if credit:
+            c.drawString(511, y - 10, "CR")
+            y -= 10
+        y -= 17
+    c.save()
+    return b.getvalue()
+
+
+AMEX = _amex_pdf("Le relevé du 26 mars au 25 avril 2026 comprend tous les frais",
+                 "1 039,65 - 1 049,65 + 965,58 = 955,58",
+                 [("30 mars", "PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI", 103965, True),
+                  ("27 mars", "FACEBK *AB12 DUBLIN", 5000, False),
+                  ("3 avr", "SHOPIFY* 504 DUBLIN", 5888, False),
+                  ("10 avr", "GOOGLE*ADS123 GOOGLE.COM", 1000, True),
+                  ("15 avr", "AIRBNB * HM123 LONDON", 89480, False),
+                  ("16 avr", "FACEBK *CD34 DUBLIN", 22900, False),
+                  ("18 avr", "ANTHROPIC CLAUDE SUB", 4320, False)] )
+
+
+def test_amex_pdf_parsed_with_abbreviated_months_and_cr():
+    # La somme fabriquée ne colle pas au bandeau : l'extraction doit alors être REFUSÉE (garde-fou).
+    with pytest.raises(ValueError, match="incohérente"):
+        bank.parse_file("amex.pdf", AMEX)
+    ok = _amex_pdf("Le relevé du 26 mars au 25 avril 2026 comprend tous les frais",
+                   "0,00 - 1 049,65 + 1 275,88 = 226,23",
+                   [("30 mars", "PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI", 103965, True),
+                    ("10 avr", "GOOGLE*ADS123 GOOGLE.COM", 1000, True),
+                    ("27 mars", "FACEBK *AB12 DUBLIN", 5000, False),
+                    ("3 avr", "SHOPIFY* 504 DUBLIN", 5888, False),
+                    ("15 avr", "AIRBNB * HM123 LONDON", 89480, False),
+                    ("16 avr", "FACEBK *CD34 DUBLIN", 22900, False),
+                    ("18 avr", "ANTHROPIC CLAUDE SUB", 4320, False)])
+    rows, meta = bank.parse_statement("amex.pdf", ok)
+    assert meta == {"end_date": "2026-04-25", "due": 22623, "debit": 127588, "credit": 104965}
+    by = {r["label"][:8]: r["amount_cents"] for r in rows}
+    assert by["PRELEVEM"] == 103965 and by["GOOGLE*A"] == 1000  # CR -> crédit
+    assert by["FACEBK *"] in (-5000, -22900) and by["SHOPIFY*"] == -5888
+    assert all(r["date"].startswith("2026-") for r in rows) and len(rows) == 7
+
+
+def test_amex_statement_covers_settlement_without_double_count(con):
+    # 1) Prélèvement Amex vu sur Fortuneo, relevé détaillé pas encore importé : compté (estimation).
     bank.import_rows(con, [{"date": "2026-05-04", "label": "Prlv American Express Carte-Fran", "amount_cents": -95558}], "Fortuneo")
-    assert fiscal.month_summary(con, 2026, 5)["operating_expenses"] == 95558  # estimation via le règlement
-    bank.import_rows(con, [{"date": "2026-05-12", "label": "FACEBK ADS", "amount_cents": -5000}], "American Express")
-    may = fiscal.month_summary(con, 2026, 5)
-    assert may["operating_expenses"] == 5000  # détail Amex importé : le règlement n'est plus compté
+    assert fiscal.month_summary(con, 2026, 5)["operating_expenses"] == 95558
+    # 2) Import du relevé détaillé : achats comptés, règlement rapproché et ignoré.
+    detail = [{"date": "2026-04-03", "label": "FACEBK *AB", "amount_cents": -50000},
+              {"date": "2026-04-15", "label": "AIRBNB * HM LONDON", "amount_cents": -45558},
+              {"date": "2026-04-10", "label": "GOOGLE*ADS refund", "amount_cents": 1000},
+              {"date": "2026-04-29", "label": "PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI", "amount_cents": 99999}]
+    bank.save_amex_statement(con, {"end_date": "2026-04-25", "due": 95558, "debit": 95558, "credit": 99999})
+    bank.import_rows(con, detail, "American Express")
+    assert bank.cover_amex_settlements(con) == 1
+    apr, may = fiscal.month_summary(con, 2026, 4), fiscal.month_summary(con, 2026, 5)
+    assert may["operating_expenses"] == 0                       # plus de double emploi
+    assert apr["operating_expenses"] == 50000 - 1000            # Airbnb = personnel (ignoré), remboursement déduit
+    assert apr["other_income"] == 0 and may["other_income"] == 0  # un crédit de carte n'est jamais du CA

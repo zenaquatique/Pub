@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS reports(
   id INTEGER PRIMARY KEY, kind TEXT NOT NULL, period TEXT NOT NULL,
   path TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
   UNIQUE(kind, period));
+CREATE TABLE IF NOT EXISTS amex_statements(
+  end_date TEXT PRIMARY KEY, due_cents INTEGER NOT NULL, debit_cents INTEGER, credit_cents INTEGER);
 CREATE TABLE IF NOT EXISTS category_rules(
   id INTEGER PRIMARY KEY, keyword TEXT NOT NULL, category TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'depense');
@@ -72,6 +74,17 @@ DEFAULT_RULES = [
     ("AMERICAN EXPRESS", "Carte American Express", "settlement"),
     ("AMEX", "Carte American Express", "settlement"),
     ("FRAIS PRLV IMPAYE", "Frais bancaires", "depense"),
+    # Dépenses manifestement personnelles passées sur les cartes : exclues de la compta pro (à vérifier).
+    ("AIRBNB", "Personnel (a verifier)", "ignore"),
+    ("RENTALAKE", "Personnel (a verifier)", "ignore"),
+    ("CHAPON FIN", "Personnel (a verifier)", "ignore"),
+    ("BURGER KING", "Personnel (a verifier)", "ignore"),
+    ("LECLERC", "Personnel (a verifier)", "ignore"),
+    ("CHAMPION", "Personnel (a verifier)", "ignore"),
+    ("LIDL", "Personnel (a verifier)", "ignore"),
+    ("ANTHROPIC", "Logiciels et abonnements", "depense"),
+    ("GOOGLE*ADS", "Publicite", "depense"),
+    ("GOOGLE *ADS", "Publicite", "depense"),
     ("FORTUNEO", "Virement interne", "ignore"),
     ("RETRAIT D'ESPECES", "Prelevement personnel", "ignore"),
     # Encaissements des ventes en ligne (Stripe / PayPal) : rapprochement uniquement,

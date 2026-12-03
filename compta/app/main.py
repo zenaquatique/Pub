@@ -163,14 +163,20 @@ async def bank_import(file: UploadFile = File(...), account: str = Form("Banque 
     if len(raw) > MAX_BANK:
         raise HTTPException(413, "Fichier trop volumineux (10 Mo max).")
     try:
-        rows = bank.parse_file(file.filename or "", raw)
+        rows, amex = bank.parse_statement(file.filename or "", raw)
     except ValueError as e:
         raise HTTPException(422, str(e))
     if not rows:
         raise HTTPException(422, "Aucune transaction trouvée dans ce fichier.")
+    if amex:
+        account = "American Express"  # détecté automatiquement
     with db.db() as con:
+        if amex:
+            bank.save_amex_statement(con, amex)
         res = bank.import_rows(con, rows, account.strip()[:40] or "Banque Populaire")
+        res["amex_settlements_covered"] = bank.cover_amex_settlements(con)
         res["internal_transfers_matched"] = bank.match_internal_transfers(con)
+        res["account"] = account
         res["payouts_matched"] = shopify.match_payouts(con)["matched"]
         res["receipts_matched"] = receipts.match_all(con)
     res["rows_in_file"] = len(rows)

@@ -388,7 +388,7 @@ def test_owner_answers_rules(con):
     assert got["Ludivine G"] == ("Prestations et services", "depense")
     assert got["EPC*EPIC G"][1] == "ignore"
     assert got["ALIBABA.CO"][0] == "Achats de marchandises"
-    assert got["DEPOT D'ES"] == ("A classer", "recette")  # inconnu : reste visible, compté par prudence
+    assert got["DEPOT D'ES"] == ("Depot d'especes (non CA)", "ignore")  # pas de vente hors Shopify
     assert fiscal.month_summary(con, 2026, 7)["other_income"] == 0
 
 

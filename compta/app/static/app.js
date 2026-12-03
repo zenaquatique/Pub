@@ -54,7 +54,7 @@ async function pDash(el) {
   const d = await api("/dashboard"), m = d.month, y = d.year;
   const mx = Math.max(1, ...y.months.map(x => x.ca));
   const bars = y.months.map((x, i) => `<g><rect x="${i * 30 + 4}" y="${90 - x.ca / mx * 80}" width="22" height="${x.ca / mx * 80}" rx="3" fill="#0b6e8a"/>
-    <text x="${i * 30 + 15}" y="104" font-size="8" text-anchor="middle" fill="#6a7c84">${MOIS[i].slice(0, 3)}</text></g>`).join("");
+    <text x="${i * 30 + 15}" y="104" font-size="8" text-anchor="middle" fill="#6a7c84">${["jan","fév","mar","avr","mai","juin","juil","août","sep","oct","nov","déc"][i]}</text></g>`).join("");
   const pct = Math.min(100, y.ca / y.plafond * 100), pt = Math.min(100, y.ca / y.seuil_tva * 100);
   el.innerHTML = `
   ${d.alerts.map(a => `<div class="alert ${a.level}">${esc(a.text)}

@@ -17,7 +17,7 @@ DEFAULTS = {
     "cotisation_rate": "12.3",      # % du CA - vente de marchandises
     "cfp_rate": "0.1",              # % contribution formation professionnelle
     "cci_rate": "0.015",            # % taxe pour frais de chambre (commerçant)
-    "liberatoire_enabled": "1",
+    "liberatoire_enabled": "0",     # Owen n'a PAS opté pour le versement libératoire (récap URSSAF nov. 2026)
     "liberatoire_rate": "1.0",      # % du CA - vente de marchandises
     "abattement": "71",             # % abattement forfaitaire BIC vente
     "plafond_ca": "188700",         # € plafond micro-BIC vente

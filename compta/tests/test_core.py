@@ -24,7 +24,7 @@ def con():
         for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements"):
             c.execute(f"DELETE FROM {t}")
         c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
-                      [("acre_end", ""), ("card_fee_pct", "0"), ("card_fee_fixed", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
+                      [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
         yield c
 
 

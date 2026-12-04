@@ -119,7 +119,7 @@ async function pDash(el) {
     <a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Déclarer / payer l'URSSAF ↗</a>
     <a class="btn" href="https://www.impots.gouv.fr/" target="_blank" rel="noopener">impots.gouv.fr ↗</a>
     <a class="btn" href="https://s1aeuj-nn.myshopify.com/admin" target="_blank" rel="noopener">Shopify ↗</a></div>
-    <p class="mut" style="font-size:.85rem">Avec le versement libératoire, l'impôt se paie en même temps que les cotisations, sur le site de l'URSSAF.</p></div>
+    <p class="mut" style="font-size:.85rem">Si tu optes pour le versement libératoire, l'impôt se paie avec les cotisations sur le site de l'URSSAF ; sinon il est calculé avec ta déclaration de revenus (impots.gouv.fr).</p></div>
   <div class="card"><h2>Seuils de l'année</h2>
     <div class="row mut">Plafond micro-BIC ${eur(y.plafond)} — ${pct.toFixed(1)} %</div><div class="bar"><i style="width:${pct}%"></i></div>
     <div class="row mut" style="margin-top:.6rem">Franchise de TVA ${eur(y.seuil_tva)} — ${pt.toFixed(1)} %</div><div class="bar"><i style="width:${pt}%"></i></div></div>`;

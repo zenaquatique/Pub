@@ -108,6 +108,26 @@ def month_detail(ym: str, uid: int = Auth):
         return s
 
 
+@app.get("/api/month/category")
+def month_category(ym: str, category: str, uid: int = Auth):
+    """Détail d'une catégorie de dépenses d'un mois : chaque dépense individuelle."""
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}", ym):
+        raise HTTPException(400, "Mois invalide")
+    a, b = fiscal.month_range(int(ym[:4]), int(ym[5:]))
+    a, b = a.isoformat(), b.isoformat()
+    with db.db() as con:
+        rows = [dict(r) for r in con.execute(
+            "SELECT id,date,label,account,kind,-amount_cents AS cents FROM transactions WHERE category=? AND date>=? AND date<? "
+            "AND (kind='depense' OR (kind='settlement' AND amount_cents<0)) ORDER BY ABS(amount_cents) DESC", (category, a, b))]
+        if category in ("Frais de paiement Shopify", "Litiges et ajustements Shopify"):
+            col, lab = (("fees_cents", "Frais Shopify Payments - versement du ") if category.startswith("Frais")
+                        else ("-adjustments_cents", "Ajustement / litige Shopify - versement du "))
+            for r in con.execute(f"SELECT date,{col} AS c FROM shopify_fees WHERE date>=? AND date<? AND {col}<>0 ORDER BY date", (a, b)):
+                rows.append({"id": None, "date": r["date"], "label": lab + r["date"], "account": "Shopify Payments", "kind": "shopify", "cents": r["c"]})
+        return {"category": category, "rows": rows, "total": sum(r["cents"] for r in rows)}
+
+
 @app.get("/api/urssaf")
 def urssaf_status(year: int | None = None, uid: int = Auth):
     with db.db() as con:

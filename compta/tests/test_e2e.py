@@ -75,6 +75,8 @@ def test_full_flow(monkeypatch):
     u = cl.get("/api/urssaf?year=2026").json()
     assert len(u["months"]) == 12 and u["months"][0]["due"] > 0
     assert cl.get("/api/dashboard?year=2025").json()["year_num"] == 2025
+    cat = cl.get("/api/month/category?ym=2026-01&category=Logiciels et abonnements").json()
+    assert cat["total"] == sum(r["cents"] for r in cat["rows"]) and cat["rows"]
     # 5. Bilans PDF mensuel + annuel, téléchargeables
     for body in ({"kind": "mensuel", "period": "2026-01"}, {"kind": "annuel", "period": "2026"}):
         assert cl.post("/api/reports/generate", json=body).status_code == 200

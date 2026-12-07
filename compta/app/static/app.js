@@ -304,7 +304,7 @@ async function pMois(el) {
   const load = guard(async () => {
     MONTH = $("#mm").value || MONTH;
     const m = await api("/month?ym=" + MONTH);
-    const tot = m.expenses.reduce((a, e) => a + e.cents, 0);
+    const mxe = Math.max(1, ...m.expenses.map(e => e.cents));
     $("#md").innerHTML = `<div class="grid">
       <div class="card kpi"><div class="l">CA${m.ca_is_estimate ? " (estimé)" : ""}</div><div class="v">${eur(m.ca)}</div><div class="l">${m.shop_orders} commande(s) · remboursements ${eur(m.refunds)}</div></div>
       <div class="card kpi"><div class="l">Charges d'exploitation</div><div class="v">${eur(m.operating_expenses)}</div></div>
@@ -315,8 +315,20 @@ async function pMois(el) {
       <a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a></p>
       <p>${m.missing_receipts} dépense(s) sans justificatif · ${m.unclassified} opération(s) à classer · <a href="#tx">voir la banque</a></p>
       <p>${m.report_id ? `<a class="btn pri" href="/api/reports/${m.report_id}/download?inline=true" target="_blank">Voir le bilan PDF</a> <a class="btn" href="/api/reports/${m.report_id}/download">Télécharger</a>` : `<button class="pri" id="mg">Générer le bilan PDF de ce mois</button>`}</p></div>
-    <div class="card"><h2>Dépenses par catégorie</h2>${m.expenses.length ? `<table>${m.expenses.map(e => `<tr><td>${esc(e.category)}</td><td class="n">${eur(e.cents)}</td>
-      <td style="width:35%"><div class="bar"><i style="width:${tot ? e.cents / tot * 100 : 0}%"></i></div></td></tr>`).join("")}</table>` : '<p class="mut">Aucune dépense ce mois-ci.</p>'}</div>`;
+    <div class="card"><h2>Dépenses par catégorie</h2>${m.expenses.length ? `<p class="mut" style="font-size:.85rem">Touche une catégorie pour voir chaque dépense.</p><table>${m.expenses.map(e => `<tr class="cat" data-c="${esc(e.category)}" style="cursor:pointer"><td>${esc(e.category)} ›</td><td class="n">${eur(e.cents)}</td>
+      <td style="width:35%"><div class="bar"><i style="width:${mxe ? Math.max(0, e.cents) / mxe * 100 : 0}%"></i></div></td></tr>`).join("")}</table>` : '<p class="mut">Aucune dépense ce mois-ci.</p>'}</div>`;
+    document.querySelectorAll("#md tr.cat").forEach(tr => tr.onclick = guard(async () => {
+      const d = await api("/month/category?ym=" + MONTH + "&category=" + encodeURIComponent(tr.dataset.c));
+      const o = document.createElement("div"); o.id = "modal";
+      o.innerHTML = `<div class="mbox"><button class="sec mclose">✕ Fermer</button><h2>${esc(d.category)} — ${MOIS[+MONTH.slice(5) - 1]} ${MONTH.slice(0, 4)}</h2>
+        ${d.rows.length ? `<div class="tw"><table><tr><th>Date</th><th>Libellé</th><th>Compte</th><th class="n">Montant</th></tr>${d.rows.map(r => `<tr><td>${dfr(r.date)}</td><td>${esc(r.label)}</td><td class="mut">${esc((r.account || "").split(" ")[0])}</td><td class="n">${eur(r.cents)}</td></tr>`).join("")}
+        <tr><th colspan="3">Total</th><th class="n">${eur(d.total)}</th></tr></table></div>` : '<p class="mut">Aucune opération détaillée (montant estimé par l\'application).</p>'}
+        <p class="mut" style="font-size:.85rem">Pour corriger une ligne, ouvre l'onglet <a href="#tx" id="gotx">Banque</a> et change sa catégorie ou son type.</p></div>`;
+      document.body.appendChild(o);
+      const close = () => o.remove();
+      o.querySelector(".mclose").onclick = close; o.onclick = e => { if (e.target === o) close(); };
+      o.querySelector("#gotx").onclick = close;
+    }));
     const g = $("#mg"); if (g) g.onclick = guard(async () => { await api("/reports/generate", {method: "POST", json: {kind: "mensuel", period: MONTH}}); toast("Bilan généré"); load(); });
   });
   $("#mm").onchange = load; load();

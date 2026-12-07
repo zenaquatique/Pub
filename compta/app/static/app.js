@@ -321,7 +321,7 @@ async function pMois(el) {
       const d = await api("/month/category?ym=" + MONTH + "&category=" + encodeURIComponent(tr.dataset.c));
       const o = document.createElement("div"); o.id = "modal";
       o.innerHTML = `<div class="mbox"><button class="sec mclose">✕ Fermer</button><h2>${esc(d.category)} — ${MOIS[+MONTH.slice(5) - 1]} ${MONTH.slice(0, 4)}</h2>
-        ${d.rows.length ? `<div class="tw"><table><tr><th>Date</th><th>Libellé</th><th>Compte</th><th class="n">Montant</th></tr>${d.rows.map(r => `<tr><td>${dfr(r.date)}</td><td>${esc(r.label)}${r.debit_date && r.debit_date !== r.date ? `<div class="mut" style="font-size:.8rem">commande du ${dfr(r.date)}, payée le ${dfr(r.debit_date)}</div>` : ""}</td><td class="mut">${esc((r.account || "").split(" ")[0])}</td><td class="n">${eur(r.cents)}</td></tr>`).join("")}
+        ${d.rows.length ? `<div class="tw"><table><tr><th>Date</th><th>Libellé</th><th>Compte</th><th class="n">Montant</th></tr>${d.rows.map(r => `<tr><td>${dfr(r.date)}</td><td>${esc(r.label)}</td><td class="mut">${esc((r.account || "").split(" ")[0])}</td><td class="n">${eur(r.cents)}</td></tr>`).join("")}
         <tr><th colspan="3">Total</th><th class="n">${eur(d.total)}</th></tr></table></div>` : '<p class="mut">Aucune opération détaillée (montant estimé par l\'application).</p>'}
         <p class="mut" style="font-size:.85rem">Pour corriger une ligne, ouvre l'onglet <a href="#tx" id="gotx">Banque</a> et change sa catégorie ou son type.</p></div>`;
       document.body.appendChild(o);

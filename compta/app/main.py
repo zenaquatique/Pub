@@ -118,10 +118,8 @@ def month_category(ym: str, category: str, uid: int = Auth):
     a, b = a.isoformat(), b.isoformat()
     with db.db() as con:
         rows = [dict(r) for r in con.execute(
-            f"SELECT t.id, {fiscal.EFF_DATE} AS date, t.date AS debit_date, t.label, t.account, t.kind, -t.amount_cents AS cents "
-            f"FROM transactions t WHERE t.category=? AND ((t.kind='depense' AND {fiscal.EFF_DATE}>=? AND {fiscal.EFF_DATE}<?) "
-            "OR (t.kind='settlement' AND t.amount_cents<0 AND t.date>=? AND t.date<?)) ORDER BY ABS(t.amount_cents) DESC",
-            (category, a, b, a, b))]
+            "SELECT id,date,label,account,kind,-amount_cents AS cents FROM transactions WHERE category=? AND date>=? AND date<? "
+            "AND (kind='depense' OR (kind='settlement' AND amount_cents<0)) ORDER BY ABS(amount_cents) DESC", (category, a, b))]
         if category in ("Frais de paiement Shopify", "Litiges et ajustements Shopify"):
             col, lab = (("fees_cents", "Frais Shopify Payments - versement du ") if category.startswith("Frais")
                         else ("-adjustments_cents", "Ajustement / litige Shopify - versement du "))

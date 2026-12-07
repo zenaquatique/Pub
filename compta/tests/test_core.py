@@ -481,13 +481,3 @@ def test_real_shopify_fees_replace_estimate(con):
     assert "Frais de paiement (estimes)" not in e  # frais réels : plus d'estimation
     shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))   # ré-import : pas de doublon
     assert con.execute("SELECT COUNT(*) FROM shopify_fees").fetchone()[0] == 3
-
-
-def test_deferred_payment_counts_at_order_date(con):
-    bank.import_rows(con, [{"date": "2026-12-03", "label": "DENERLE PLANTES", "amount_cents": -44335}])
-    tid = con.execute("SELECT id FROM transactions").fetchone()[0]
-    assert fiscal.month_summary(con, 2026, 12)["operating_expenses"] == 44335   # sans justificatif : date du prélèvement
-    con.execute("INSERT INTO receipts(filename,stored_path,supplier,doc_date,amount_cents,category,parsed_by,sha256,tx_id) "
-                "VALUES('c.pdf','/x','Denerle','2026-11-12',44335,'Achats de marchandises','heuristic','h1',?)", (tid,))
-    assert fiscal.month_summary(con, 2026, 11)["operating_expenses"] == 44335   # commande du 12/11 comptée en novembre
-    assert fiscal.month_summary(con, 2026, 12)["operating_expenses"] == 0

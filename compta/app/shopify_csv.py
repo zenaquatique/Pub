@@ -134,3 +134,43 @@ def import_monthly_report(con, months: list[dict]) -> dict:
         updated += bool(exists)
     return {"kind": "rapport mensuel", "added": added, "updated": updated, "skipped": skipped,
             "months": len(months), "total_cents": sum(m["total_cents"] for m in months)}
+
+
+# ---------- Export « Versements » Shopify Payments : frais réels ----------
+def is_payouts_export(text: str) -> bool:
+    first = bank._norm(text.split("\n", 1)[0])
+    return "payout date" in first and "fees" in first and "charges" in first
+
+
+def parse_payouts(text: str) -> list[dict]:
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if not rows or "Payout Date" not in rows[0] or "Fees" not in rows[0]:
+        raise ValueError("Export de versements Shopify Payments non reconnu (colonnes Payout Date / Fees).")
+    cents = lambda v: round(float((v or "0").replace(",", ".")) * 100)
+    out, seen = [], {}
+    for r in rows:
+        st = (r.get("Status") or "").strip().lower()
+        if st == "failed":
+            continue
+        d = (r["Payout Date"] or "").strip()[:10]
+        base = f"{d}|{(r.get('Bank Reference') or '').strip()}|{r.get('Total')}"
+        seen[base] = seen.get(base, 0) + 1
+        out.append({"key": f"{base}|{seen[base]}", "date": d, "status": st,
+                    "charges": cents(r.get("Charges")), "refunds": cents(r.get("Refunds")),
+                    "adjustments": cents(r.get("Adjustments")), "fees": cents(r.get("Fees")),
+                    "total": cents(r.get("Total"))})
+    return out
+
+
+def import_payouts(con, payouts: list[dict]) -> dict:
+    con.execute("DELETE FROM shopify_fees WHERE status IN ('scheduled','in_transit')")  # remplacés par le statut final
+    n = 0
+    for p in payouts:
+        if p["date"] < config.HISTORY_START:
+            continue
+        con.execute("INSERT OR REPLACE INTO shopify_fees(key,date,status,charges_cents,refunds_cents,adjustments_cents,fees_cents,total_cents) "
+                    "VALUES(?,?,?,?,?,?,?,?)", (p["key"], p["date"], p["status"], p["charges"], p["refunds"],
+                                                  p["adjustments"], p["fees"], p["total"]))
+        n += 1
+    tot = con.execute("SELECT COALESCE(SUM(fees_cents),0), COALESCE(SUM(adjustments_cents),0) FROM shopify_fees").fetchone()
+    return {"kind": "frais shopify", "payouts": n, "fees_cents": tot[0], "adjustments_cents": tot[1]}

@@ -93,9 +93,16 @@ def _month_core(con, start: date, end: date) -> dict:
     for r in con.execute("SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='settlement' "
                          "AND amount_cents<0 AND date>=? AND date<? GROUP BY category", a):
         exp[r["category"]] = exp.get(r["category"], 0) + r["c"]
-    # Frais de carte : retenus par Shopify Payments avant le virement, donc absents de la banque -> estimés.
-    # (Inutile si le CA est déjà estimé d'après les versements, qui sont nets de frais.)
-    if sales > 0 and not use_proxy:
+    # Frais de paiement : retenus par Shopify Payments avant le virement, donc absents de la banque.
+    # Frais RÉELS si l'export des versements est importé pour ce mois ; sinon estimation (1,5 % + 0,25 €).
+    real = con.execute("SELECT COUNT(*) n, COALESCE(SUM(fees_cents),0) f, COALESCE(SUM(adjustments_cents),0) a "
+                       "FROM shopify_fees WHERE date>=? AND date<?", a).fetchone()
+    if real["n"]:
+        if real["f"]:
+            exp["Frais de paiement Shopify"] = exp.get("Frais de paiement Shopify", 0) + real["f"]
+        if real["a"]:  # litiges / contestations / ajustements débités par Shopify (négatifs)
+            exp["Litiges et ajustements Shopify"] = exp.get("Litiges et ajustements Shopify", 0) - real["a"]
+    elif sales > 0 and not use_proxy:  # inutile si le CA est estimé d'après les versements, déjà nets de frais
         st = get_settings(con)
         fee = round(sales * float(st["card_fee_pct"]) / 100) + round(shop_orders * float(st["card_fee_fixed"]) * 100)
         if fee:

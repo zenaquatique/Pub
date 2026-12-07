@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from reportlab.pdfgen import canvas
 
-from app import bank, db, fiscal, main, receipts, reports, security, shopify
+from app import bank, db, fiscal, main, receipts, reports, security, shopify, shopify_csv
 
 BP_CSV = """Compte;12345
 Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informations complementaires;Type operation;Categorie;Sous categorie;Debit;Credit;Date operation;Date de valeur;Pointage operation
@@ -21,7 +21,7 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 def con():
     db.init()
     with db.db() as c:
-        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements"):
+        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees"):
             c.execute(f"DELETE FROM {t}")
         c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                       [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
@@ -459,3 +459,25 @@ def test_card_fees_estimated(con):
     fee = {e["category"]: e["cents"] for e in m["expenses"]}["Frais de paiement (estimes)"]
     assert fee == round(102590 * 0.015) + 38 * 25      # 1,5 % + 0,25 € par commande
     assert m["operating_expenses"] == fee
+
+
+PAYOUTS_CSV = """Payout Date,Status,Charges,Refunds,Adjustments,Marketplace Sales Tax,Advances,Reserved Funds,Fees,Retried Amount,Total,Currency,Bank Reference
+2026-05-10,paid,100.00,-10.00,-5.00,0.00,0.00,0.00,3.00,0.00,82.00,EUR,REF1
+2026-05-20,paid,50.00,0.00,0.00,0.00,0.00,0.00,1.50,0.00,48.50,EUR,REF2
+2026-05-21,failed,50.00,0.00,0.00,0.00,0.00,0.00,1.50,0.00,48.50,EUR,
+2026-06-01,scheduled,20.00,0.00,0.00,0.00,0.00,0.00,0.80,0.00,19.20,EUR,
+"""
+
+
+def test_real_shopify_fees_replace_estimate(con):
+    con.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", [("card_fee_pct", "1.5"), ("card_fee_fixed", "0.25")])
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES('2026-05',10,100000)")
+    con.commit()
+    assert shopify_csv.is_payouts_export(PAYOUTS_CSV) and not shopify_csv.is_monthly_report(PAYOUTS_CSV)
+    r = shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))
+    assert r["payouts"] == 3                      # le versement « failed » est ignoré
+    e = {x["category"]: x["cents"] for x in fiscal.month_summary(con, 2026, 5)["expenses"]}
+    assert e["Frais de paiement Shopify"] == 450 and e["Litiges et ajustements Shopify"] == 500
+    assert "Frais de paiement (estimes)" not in e  # frais réels : plus d'estimation
+    shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))   # ré-import : pas de doublon
+    assert con.execute("SELECT COUNT(*) FROM shopify_fees").fetchone()[0] == 3

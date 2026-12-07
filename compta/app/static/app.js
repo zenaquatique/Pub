@@ -236,7 +236,9 @@ async function pVentes(el) {
     const f = $("#vf").files[0]; if (!f) return toast("Choisissez un fichier");
     const fd = new FormData(); fd.append("file", f);
     const r = await api("/shopify/import-csv", {method: "POST", body: fd});
-    $("#vr").innerHTML = r.kind === "rapport mensuel"
+    $("#vr").innerHTML = r.kind === "frais shopify"
+      ? `<div class="alert info">Frais Shopify Payments importés : ${r.payouts} versement(s), frais réels ${eur(r.fees_cents)}, ajustements ${eur(-r.adjustments_cents)}. Ils remplacent l'estimation des frais de carte.</div>`
+      : r.kind === "rapport mensuel"
       ? `<div class="alert info">Rapport mensuel importé : ${r.months} mois, total ${eur(r.total_cents)} (${r.added} nouveau(x), ${r.updated} mis à jour).</div>`
       : `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant l'historique ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier.</div>`; load();
   });

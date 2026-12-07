@@ -354,6 +354,10 @@ async def shopify_import_csv(file: UploadFile = File(...), uid: int = Auth):
             months = shopify_csv.parse_monthly_report(text)
             with db.db() as con:
                 return shopify_csv.import_monthly_report(con, months)
+        if shopify_csv.is_payouts_export(text):   # export Finances > Versements (frais réels Shopify Payments)
+            payouts = shopify_csv.parse_payouts(text)
+            with db.db() as con:
+                return shopify_csv.import_payouts(con, payouts)
         orders_ = shopify_csv.parse_orders(text)
     except ValueError as e:
         raise HTTPException(422, str(e))

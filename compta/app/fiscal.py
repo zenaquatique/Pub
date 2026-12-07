@@ -29,6 +29,10 @@ DEFAULTS = {
     "acre_end": "2026-03-31",       # fin de l'ACRE (AAAA-MM-JJ, vide = pas d'ACRE)
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }
+# Date comptable d'une dépense : si un justificatif est rattaché et daté AVANT le prélèvement (paiement différé,
+# max 45 jours), la dépense compte à la date de la commande ; sinon à la date du prélèvement.
+EFF_DATE = ("COALESCE((SELECT MIN(r.doc_date) FROM receipts r WHERE r.tx_id=t.id AND r.doc_date IS NOT NULL "
+            "AND r.doc_date<t.date AND julianday(t.date)-julianday(r.doc_date)<=45), t.date)")
 COGS = {"Achats de marchandises", "Frais d'expedition", "Emballages"}  # coût direct des produits vendus
 NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel", "Virement interne"}
 
@@ -86,8 +90,8 @@ def _month_core(con, start: date, end: date) -> dict:
     else:
         sales = proxy_src if use_proxy else shop_gross - refunds
     exp = {r["category"]: r["c"] for r in con.execute(
-        "SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='depense' "
-        "AND date>=? AND date<? GROUP BY category", a)}  # les remboursements (crédits « dépense ») viennent en déduction
+        f"SELECT t.category, SUM(-t.amount_cents) c FROM transactions t WHERE t.kind='depense' "
+        f"AND {EFF_DATE}>=? AND {EFF_DATE}<? GROUP BY t.category", a)}  # les remboursements (crédits « dépense ») viennent en déduction
     # Règlement Amex dont on n'a pas le détail : compté tel quel (estimation). Dès que le relevé détaillé
     # est importé, il est rapproché du prélèvement et celui-ci passe en « ignoré ».
     for r in con.execute("SELECT category, SUM(-amount_cents) c FROM transactions WHERE kind='settlement' "

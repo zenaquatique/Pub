@@ -110,7 +110,7 @@ def store(con, filename: str, raw: bytes) -> dict:
     return dict(con.execute("SELECT * FROM receipts WHERE id=?", (rid,)).fetchone())
 
 
-def match_receipt(con, rid: int, tolerance_days: int = 20) -> int | None:
+def match_receipt(con, rid: int, tolerance_days: int = 45) -> int | None:
     """Rattache le justificatif à la dépense bancaire de même montant la plus proche en date."""
     r = con.execute("SELECT * FROM receipts WHERE id=?", (rid,)).fetchone()
     if not r or r["tx_id"] or not r["amount_cents"]:

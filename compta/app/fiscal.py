@@ -26,6 +26,7 @@ DEFAULTS = {
     "urssaf_frequency": "monthly",
     "card_fee_pct": "1.5",          # % frais de paiement carte (Shopify Payments), estimés sur le CA
     "card_fee_fixed": "0.25",       # € fixes par commande
+    "count_shopify_adjustments": "0",  # 1 = compter les ajustements de versement Shopify en charge (0 : remboursements déjà dans le CA)
     "acre_end": "2026-03-31",       # fin de l'ACRE (AAAA-MM-JJ, vide = pas d'ACRE)
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }
@@ -100,7 +101,7 @@ def _month_core(con, start: date, end: date) -> dict:
     if real["n"]:
         if real["f"]:
             exp["Frais de paiement Shopify"] = exp.get("Frais de paiement Shopify", 0) + real["f"]
-        if real["a"]:  # litiges / contestations / ajustements débités par Shopify (négatifs)
+        if real["a"] and get_settings(con)["count_shopify_adjustments"] == "1":  # litiges / contestations / ajustements débités par Shopify (négatifs)
             exp["Litiges et ajustements Shopify"] = exp.get("Litiges et ajustements Shopify", 0) - real["a"]
     elif sales > 0 and not use_proxy:  # inutile si le CA est estimé d'après les versements, déjà nets de frais
         st = get_settings(con)

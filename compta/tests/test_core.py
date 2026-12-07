@@ -477,7 +477,10 @@ def test_real_shopify_fees_replace_estimate(con):
     r = shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))
     assert r["payouts"] == 3                      # le versement « failed » est ignoré
     e = {x["category"]: x["cents"] for x in fiscal.month_summary(con, 2026, 5)["expenses"]}
-    assert e["Frais de paiement Shopify"] == 450 and e["Litiges et ajustements Shopify"] == 500
+    assert e["Frais de paiement Shopify"] == 450 and "Litiges et ajustements Shopify" not in e   # par défaut : pas comptés
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('count_shopify_adjustments','1')")
+    e = {x["category"]: x["cents"] for x in fiscal.month_summary(con, 2026, 5)["expenses"]}
+    assert e["Litiges et ajustements Shopify"] == 500
     assert "Frais de paiement (estimes)" not in e  # frais réels : plus d'estimation
     shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))   # ré-import : pas de doublon
     assert con.execute("SELECT COUNT(*) FROM shopify_fees").fetchone()[0] == 3

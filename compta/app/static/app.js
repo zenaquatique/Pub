@@ -342,13 +342,17 @@ async function pUrssaf(el) {
   <div class="grid"><div class="card kpi"><div class="l">Dû sur l'année</div><div class="v">${eur(last.due_cum)}</div></div>
     <div class="card kpi"><div class="l">Payé (vu en banque)</div><div class="v">${eur(last.paid_cum)}</div></div>
     <div class="card kpi"><div class="l">Écart</div><div class="v ${gap > 0 ? "neg" : "pos"}">${eur(gap)}</div></div></div>
-  <div class="card"><p class="mut">« Dû » = cotisations, CFP, CCI et versement libératoire calculés sur le CA du mois. « Payé » = débits classés « Cotisations URSSAF » dans la banque (le paiement se fait le mois suivant). Un écart positif peut venir d'un paiement non importé : comparez avec votre compte sur autoentrepreneur.urssaf.fr.</p>
+  <div class="card"><p class="mut">« Dû » = cotisations, CFP, CCI et versement libératoire calculés sur le CA du mois. « Payé » = débits classés « Cotisations URSSAF » dans la banque (le paiement se fait le mois suivant). Si ton compte URSSAF indique un autre montant, saisis le montant réellement déclaré dans la colonne dédiée : il remplace mon calcul pour ce mois.</p>
     <a class="btn pri" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Ouvrir mon compte URSSAF ↗</a></div>
-  <div class="card"><h2>Mois par mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Dû</th><th>À faire avant</th><th>Déclaré</th><th class="n">Payé ce mois</th><th class="n">Écart cumulé</th></tr>
+  <div class="card"><h2>Mois par mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Dû</th><th>À faire avant</th><th>Montant réel déclaré (€)</th><th>Déclaré</th><th class="n">Payé ce mois</th><th class="n">Écart cumulé</th></tr>
     ${u.months.map((r, i) => `<tr><td>${MOIS[i]}</td><td class="n">${eur(r.ca)}</td><td class="n">${eur(r.due)}</td><td>${dfr(r.due_date)}</td>
+      <td><input data-dm="${r.month}" value="${r.declared_cents == null ? "" : (r.declared_cents / 100).toFixed(2).replace(".", ",")}" placeholder="auto" size="8" inputmode="decimal"></td>
       <td>${r.declared ? "✅" : r.due ? `<button class="sec" data-dk="declared:${r.month}">Marquer</button>` : "—"}</td><td class="n">${eur(r.paid)}</td>
       <td class="n ${r.due_cum - r.paid_cum > 0 ? "neg" : "pos"}">${eur(r.due_cum - r.paid_cum)}</td></tr>`).join("")}</table></div></div>
   <div class="card"><h2>Paiements URSSAF repérés</h2>${u.payments.length ? `<table>${u.payments.map(p => `<tr><td>${dfr(p.date)}</td><td>${esc(p.label)}</td><td class="mut">${esc((p.account || "").split(" ")[0])}</td><td class="n">${eur(-p.amount_cents)}</td></tr>`).join("")}</table>` : '<p class="mut">Aucun.</p>'}</div>`;
   bindYear(el, pUrssaf);
+  el.querySelectorAll("[data-dm]").forEach(i => i.onchange = guard(async () => {
+    const v = i.value.trim().replace(",", ".");
+    await api("/urssaf/declared", {method: "PUT", json: {month: i.dataset.dm, euros: v === "" ? null : parseFloat(v)}}); toast("Enregistré"); pUrssaf(el); }));
   el.querySelectorAll("[data-dk]").forEach(b => b.onclick = guard(async () => { await api("/declare", {method: "POST", json: {key: b.dataset.dk}}); pUrssaf(el); }));
 }

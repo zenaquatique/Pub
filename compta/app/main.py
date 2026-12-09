@@ -128,6 +128,24 @@ def month_category(ym: str, category: str, uid: int = Auth):
         return {"category": category, "rows": rows, "total": sum(r["cents"] for r in rows)}
 
 
+class DeclaredAmount(BaseModel):
+    month: str
+    euros: float | None = None   # None = effacer (retour au calcul)
+
+
+@app.put("/api/urssaf/declared")
+def urssaf_declared(body: DeclaredAmount, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}", body.month):
+        raise HTTPException(400, "Mois invalide")
+    with db.db() as con:
+        if body.euros is None:
+            con.execute("DELETE FROM urssaf_declared WHERE month=?", (body.month,))
+        else:
+            con.execute("INSERT OR REPLACE INTO urssaf_declared(month,total_cents) VALUES(?,?)", (body.month, round(body.euros * 100)))
+    return {"ok": True}
+
+
 @app.get("/api/urssaf")
 def urssaf_status(year: int | None = None, uid: int = Auth):
     with db.db() as con:

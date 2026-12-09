@@ -51,6 +51,16 @@ def _sum(con, sql, args):
     return con.execute(sql, args).fetchone()[0] or 0
 
 
+def _levies_month(con, ca: int, s: dict, month_start: date) -> dict:
+    """Prélèvements d'un mois : montant réellement déclaré à l'URSSAF s'il est saisi, sinon calcul par les taux."""
+    row = con.execute("SELECT total_cents FROM urssaf_declared WHERE month=?", (month_start.isoformat()[:7],)).fetchone()
+    lev = _levies(ca, s)
+    if row:
+        t = row["total_cents"]
+        lev = {**lev, "cotisations": t, "cfp": 0, "cci": 0, "urssaf_total": t, "prelevements_total": t + lev["liberatoire"]}
+    return lev
+
+
 def _settings_for(s: dict, month_start: date) -> dict:
     """Réglages applicables à un mois : taux de cotisations réduit pendant l'ACRE."""
     end = s.get("acre_end", "")
@@ -133,7 +143,7 @@ def summary(con, start: date, end: date) -> dict:
             exp[k] = exp.get(k, 0) + v
     expenses = [{"category": k, "cents": v} for k, v in sorted(exp.items(), key=lambda kv: -kv[1])]
     ca = tot["sales"] + tot["other_income"]
-    levs = [_levies(c["sales"] + c["other_income"], _settings_for(s, d)) for c, d in zip(cores, starts)]
+    levs = [_levies_month(con, c["sales"] + c["other_income"], _settings_for(s, d), d) for c, d in zip(cores, starts)]
     lev = {k: sum(l[k] for l in levs) for k in levs[0]} if levs else _levies(0, s)
     operating = sum(e["cents"] for e in expenses if e["category"] not in NON_OPERATING)
     cogs = sum(e["cents"] for e in expenses if e["category"] in COGS)
@@ -229,7 +239,9 @@ def urssaf_tracking(con, year: int) -> dict:
                      (a.isoformat(), b.isoformat()))
         due_cum += ms["prelevements_total"]
         paid_cum += paid
+        dec = con.execute("SELECT total_cents FROM urssaf_declared WHERE month=?", (f"{year}-{m:02d}",)).fetchone()
         rows.append({"month": f"{year}-{m:02d}", "ca": ms["ca"], "due": ms["prelevements_total"],
+                     "declared_cents": dec["total_cents"] if dec else None,
                      "due_date": urssaf_due_date(year, m, st["urssaf_frequency"]).isoformat(),
                      "declared": bool(con.execute("SELECT 1 FROM settings WHERE key=?", (f"declared:{year}-{m:02d}",)).fetchone()),
                      "paid": paid, "due_cum": due_cum, "paid_cum": paid_cum})

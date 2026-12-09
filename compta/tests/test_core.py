@@ -21,7 +21,7 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 def con():
     db.init()
     with db.db() as c:
-        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees"):
+        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared"):
             c.execute(f"DELETE FROM {t}")
         c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                       [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
@@ -484,3 +484,13 @@ def test_real_shopify_fees_replace_estimate(con):
     assert "Frais de paiement (estimes)" not in e  # frais réels : plus d'estimation
     shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))   # ré-import : pas de doublon
     assert con.execute("SELECT COUNT(*) FROM shopify_fees").fetchone()[0] == 3
+
+
+def test_declared_urssaf_amount_overrides_calculation(con):
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES('2026-11',10,123490)")
+    con.commit()
+    assert fiscal.month_summary(con, 2026, 11)["urssaf_total"] == 15331                 # calcul : 12,415 %
+    con.execute("INSERT INTO urssaf_declared(month,total_cents) VALUES('2026-11',15300)")
+    m = fiscal.month_summary(con, 2026, 11)
+    assert m["urssaf_total"] == 15300 and m["prelevements_total"] == 15300 + m["liberatoire"]   # montant réel URSSAF
+    assert fiscal.urssaf_tracking(con, 2026)["months"][10]["declared_cents"] == 15300

@@ -27,6 +27,7 @@ DEFAULTS = {
     "card_fee_pct": "1.5",          # % frais de paiement carte (Shopify Payments), estimés sur le CA
     "card_fee_fixed": "0.25",       # € fixes par commande
     "count_shopify_adjustments": "0",  # 1 = compter les ajustements de versement Shopify en charge (0 : remboursements déjà dans le CA)
+    "urssaf_rounding": "1",         # 1 = arrondi à l'euro comme l'URSSAF, 0 = au centime
     "acre_end": "2026-03-31",       # fin de l'ACRE (AAAA-MM-JJ, vide = pas d'ACRE)
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }
@@ -69,10 +70,21 @@ def _settings_for(s: dict, month_start: date) -> dict:
     return s
 
 
+def _half_up(x: float) -> int:
+    return int(x + 0.5)
+
+
 def _levies(ca: int, s: dict) -> dict:
+    """Prélèvements d'un mois. Comme sur le récapitulatif URSSAF : CA arrondi à l'euro, puis chaque
+    composante (cotisations, CFP, CCI, libératoire) arrondie à l'euro. Réglage urssaf_rounding=0 : au centime."""
     rate = lambda k: float(s[k]) / 100
-    cotis, cfp, cci = (round(ca * rate(k)) for k in ("cotisation_rate", "cfp_rate", "cci_rate"))
-    lib = round(ca * rate("liberatoire_rate")) if s["liberatoire_enabled"] == "1" else 0
+    if s.get("urssaf_rounding", "1") == "1":
+        ca_e = _half_up(ca / 100)
+        f = lambda k: _half_up(ca_e * rate(k)) * 100
+    else:
+        f = lambda k: round(ca * rate(k))
+    cotis, cfp, cci = (f(k) for k in ("cotisation_rate", "cfp_rate", "cci_rate"))
+    lib = f("liberatoire_rate") if s["liberatoire_enabled"] == "1" else 0
     return {"cotisations": cotis, "cfp": cfp, "cci": cci, "urssaf_total": cotis + cfp + cci,
             "liberatoire": lib, "prelevements_total": cotis + cfp + cci + lib}
 

@@ -24,7 +24,7 @@ def con():
         for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared"):
             c.execute(f"DELETE FROM {t}")
         c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
-                      [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
+                      [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0"), ("urssaf_rounding", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
         yield c
 
 
@@ -494,3 +494,15 @@ def test_declared_urssaf_amount_overrides_calculation(con):
     m = fiscal.month_summary(con, 2026, 11)
     assert m["urssaf_total"] == 15300 and m["prelevements_total"] == 15300 + m["liberatoire"]   # montant réel URSSAF
     assert fiscal.urssaf_tracking(con, 2026)["months"][10]["declared_cents"] == 15300
+
+
+def test_urssaf_rounding_matches_declarations(con):
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('urssaf_rounding','1')")
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('liberatoire_enabled','0')")
+    con.executemany("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES(?,?,?)",
+                    [("2026-10", 27, 180697), ("2026-11", 23, 123490)])
+    con.commit()
+    oct_, nov = fiscal.month_summary(con, 2026, 10), fiscal.month_summary(con, 2026, 11)
+    # récapitulatifs URSSAF réels : octobre 1 807 € -> 222 + 2 = 224 € ; novembre 1 235 € -> 152 + 1 = 153 €
+    assert (oct_["cotisations"], oct_["cfp"], oct_["urssaf_total"]) == (22200, 200, 22400)
+    assert (nov["cotisations"], nov["cfp"], nov["cci"], nov["urssaf_total"]) == (15200, 100, 0, 15300)

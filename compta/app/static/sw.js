@@ -1,4 +1,4 @@
-// Réseau d'abord (toujours la dernière version) ; jamais d'API en cache (données financières).
+// v3 — Réseau d'abord (toujours la dernière version) ; jamais d'API en cache (données financières).
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", e => {

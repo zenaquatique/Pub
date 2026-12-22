@@ -37,6 +37,8 @@ class Headers(BaseHTTPMiddleware):
             "object-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'")
         if request.url.path.startswith("/api/"):
             resp.headers["Cache-Control"] = "no-store"
+        else:  # pages et scripts : toujours revalider, pour que la web app installée reçoive chaque mise à jour
+            resp.headers["Cache-Control"] = "no-cache"
         return resp
 
 

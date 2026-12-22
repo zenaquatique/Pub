@@ -22,6 +22,10 @@ EFF = ("COALESCE((SELECT MIN(r.doc_date) FROM receipts r WHERE r.tx_id=t.id AND 
        "AND r.doc_date<t.date AND julianday(t.date)-julianday(r.doc_date)<=45), t.date)")
 
 
+def _next_ym(y: int, m: int) -> str:
+    return f"{y + (m == 12)}-{(m % 12) + 1:02d}"
+
+
 def _env(cat: str) -> str:
     return CAT_TO_ENV.get(cat, "fixe")
 
@@ -65,13 +69,15 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
         add(r["category"] or "Autre", r["amount_cents"])
     for r in con.execute("SELECT * FROM receipts WHERE tx_id IS NULL AND amount_cents>0 AND doc_date>=?",
                          ((today - timedelta(days=45)).isoformat(),)):
+        dm = max(_next_ym(int(r["doc_date"][:4]), int(r["doc_date"][5:7])), f"{year}-{month:02d}")  # prélevé le mois suivant la commande
         upcoming.append({"kind": "justificatif", "id": r["id"], "label": f"{r['supplier'] or r['filename']} (commande du {r['doc_date']})",
-                         "amount_cents": r["amount_cents"], "date": None, "category": r["category"] or "Autre"})
+                         "amount_cents": r["amount_cents"], "date": None, "debit_month": dm, "category": r["category"] or "Autre"})
     for p in con.execute("SELECT * FROM planned_expenses WHERE tx_id IS NULL ORDER BY order_date").fetchall():
         if a.isoformat() <= p["order_date"] < b.isoformat():
             add(p["category"], p["amount_cents"])
+        dm = (p["debit_date"] or "")[:7] or _next_ym(int(p["order_date"][:4]), int(p["order_date"][5:7]))
         upcoming.append({"kind": "prevu", "id": p["id"], "label": p["label"], "amount_cents": p["amount_cents"],
-                         "date": p["debit_date"], "category": p["category"]})
+                         "date": p["debit_date"], "debit_month": max(dm, f"{year}-{month:02d}"), "category": p["category"]})
     # 4) URSSAF du mois précédent encore à prélever
     is_cur = (today.year, today.month) == (year, month)
     if is_cur:
@@ -81,7 +87,8 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
         if due - paid > 0:
             upcoming.append({"kind": "urssaf", "id": None, "label": f"URSSAF {pm:02d}/{py} (à déclarer / prélever)",
                              "amount_cents": due - paid,
-                             "date": fiscal.urssaf_due_date(py, pm, st["urssaf_frequency"]).isoformat(), "category": "Cotisations URSSAF"})
+                             "date": fiscal.urssaf_due_date(py, pm, st["urssaf_frequency"]).isoformat(),
+                             "debit_month": f"{year}-{month:02d}", "category": "Cotisations URSSAF"})
     envs = []
     for k, label, _ in ENVELOPES:
         pct = float(st[f"budget_{k}"])
@@ -96,7 +103,15 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     ob["remaining_cents"] -= ob["upcoming_cents"]
     levies = cur["prelevements_total"]
     operating = sum(e["spent_cents"] for e in envs if e["key"] in ("stock", "logistique", "paiement", "pub", "fixe"))
-    return {"month": f"{year}-{month:02d}", "base_ca": base, "base_month": f"{py}-{pm:02d}", "ca_cur": cur["ca"],
+    this_ym, next_ym = f"{year}-{month:02d}", _next_ym(year, month)
+    pay = [u for u in upcoming if u["kind"] != "urssaf"]    # l'URSSAF du mois d'avant n'est pas un coût de ce mois (cotisations déjà au calcul)
+    up_this = sum(u["amount_cents"] for u in pay if u["debit_month"] <= this_ym)
+    up_next = sum(u["amount_cents"] for u in pay if u["debit_month"] == next_ym)
+    up_later = sum(u["amount_cents"] for u in pay if u["debit_month"] > next_ym)
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base,
+            "profit_final_month": cur["indicative_result"] - up_this,        # une fois tout ce qui sera prélevé CE mois retiré
+            "profit_next_start": -up_next,                                    # le mois prochain démarre avec ces prélèvements déjà engagés
+            "upcoming_this_cents": up_this, "upcoming_next_cents": up_next, "upcoming_later_cents": up_later, "base_month": f"{py}-{pm:02d}", "ca_cur": cur["ca"],
             "levies_cur": levies, "envelopes": envs, "upcoming": upcoming,
             "upcoming_total": sum(u["amount_cents"] for u in upcoming),
             "profit_now": cur["ca"] - operating - levies,            # engagé : dépenses commandées + cotisations dues

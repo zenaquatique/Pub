@@ -372,21 +372,23 @@ async function pTreso(el) {
       <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td>
       <td style="width:22%"><div class="bar"><i style="width:${pct}%;background:${over ? "#dc2626" : e.used_pct > 80 ? "#d97706" : "var(--p)"}"></i></div></td></tr>${det}`;
   }).join("");
-  const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "—"}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
+  const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "vers " + MOIS[+u.debit_month.slice(5) - 1]}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
       <td>${u.kind === "prevu" ? `<button class="sec" data-del="${u.id}">Retirer</button>` : u.kind === "urssaf" ? '<a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a>' : ""}</td></tr>`).join("");
   el.innerHTML = `<div class="card"><div class="row"><input type="month" id="tm2" value="${t.month}" style="max-width:11rem">
       <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque commande compte dans le mois où tu la passes.</span></div></div>
     <div class="grid">
       <div class="card kpi"><div class="l">CA brut de ${MOIS[mo - 1]}</div><div class="v">${eur(t.ca_cur)}</div></div>
-      <div class="card kpi"><div class="l">Bénéfice du mois</div><div class="v ${t.profit_cash < 0 ? "neg" : "pos"}">${eur(t.profit_cash)}</div><div class="l">avec seulement ce qui est déjà prélevé</div></div>
-      <div class="card kpi"><div class="l">Bénéfice final</div><div class="v ${t.profit_now < 0 ? "neg" : "pos"}">${eur(t.profit_now)}</div><div class="l">une fois les commandes et prélèvements à venir retirés (${eur(t.profit_cash - t.profit_now)} en moins)</div></div>
+      <div class="card kpi"><div class="l">Bénéfice actuel de ${MOIS[mo - 1]}</div><div class="v ${t.profit_cash < 0 ? "neg" : "pos"}">${eur(t.profit_cash)}</div><div class="l">avec seulement ce qui est déjà prélevé</div></div>
+      <div class="card kpi"><div class="l">Bénéfice final de ${MOIS[mo - 1]}</div><div class="v ${t.profit_final_month < 0 ? "neg" : "pos"}">${eur(t.profit_final_month)}</div><div class="l">une fois tout ce qui sera prélevé en ${MOIS[mo - 1]} retiré (${eur(t.upcoming_this_cents)} encore à prélever)</div></div>
+      <div class="card kpi"><div class="l">${MOIS[+t.next_month.slice(5) - 1][0].toUpperCase() + MOIS[+t.next_month.slice(5) - 1].slice(1)} : départ</div><div class="v ${t.profit_next_start < 0 ? "neg" : "pos"}">${eur(t.profit_next_start)}</div><div class="l">prélèvements déjà engagés, comptés en ${MOIS[+t.next_month.slice(5) - 1]} et pas en ${MOIS[mo - 1]}${t.upcoming_later_cents ? ` · ${eur(t.upcoming_later_cents)} plus tard` : ""}</div></div>
       <div class="card kpi"><div class="l">Encore à payer</div><div class="v">${eur(t.upcoming_total)}</div><div class="l">${t.upcoming.length} prélèvement(s) à venir</div></div></div>
     <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
       <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th><th></th></tr>
       <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td><td></td></tr>
       ${rows}
-      <tr><th colspan="3">Bénéfice du mois (déjà prélevé)</th><th class="n" colspan="3">${eur(t.profit_cash)}</th></tr>
-      <tr><th colspan="3">Bénéfice final (tout retiré)</th><th class="n" colspan="3">${eur(t.profit_now)} <span class="mut">(CA − dépenses engagées − cotisations dues ${eur(t.levies_cur)})</span></th></tr></table></div>
+      <tr><th colspan="3">Bénéfice actuel (déjà prélevé)</th><th class="n" colspan="3">${eur(t.profit_cash)}</th></tr>
+      <tr><th colspan="3">Bénéfice final du mois (prélevé en ${MOIS[mo - 1]})</th><th class="n" colspan="3">${eur(t.profit_final_month)} <span class="mut">(cotisations dues ${eur(t.levies_cur)} comprises)</span></th></tr>
+      <tr><th colspan="3">Départ du mois suivant</th><th class="n" colspan="3">${eur(t.profit_next_start)}</th></tr></table></div>
       <p class="mut" style="font-size:.85rem">Touche une enveloppe pour voir ses catégories. Rouge = budget dépassé.</p>
       <details><summary>Modifier les pourcentages (total ${t.pct_total} %)</summary><div class="row" style="flex-wrap:wrap">
         ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br><input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %</label>`).join("")}

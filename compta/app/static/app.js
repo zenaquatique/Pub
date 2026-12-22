@@ -375,7 +375,7 @@ async function pTreso(el) {
   const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "vers " + MOIS[+u.debit_month.slice(5) - 1]}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
       <td>${u.kind === "prevu" ? `<button class="sec" data-del="${u.id}">Retirer</button>` : u.kind === "urssaf" ? '<a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a>' : ""}</td></tr>`).join("");
   el.innerHTML = `<div class="card"><div class="row"><input type="month" id="tm2" value="${t.month}" style="max-width:11rem">
-      <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque commande compte dans le mois où tu la passes.</span></div></div>
+      <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque dépense compte dans le mois de son prélèvement.</span></div></div>
     <div class="grid">
       <div class="card kpi"><div class="l">CA brut de ${MOIS[mo - 1]}</div><div class="v">${eur(t.ca_cur)}</div></div>
       <div class="card kpi"><div class="l">Bénéfice actuel de ${MOIS[mo - 1]}</div><div class="v ${t.profit_cash < 0 ? "neg" : "pos"}">${eur(t.profit_cash)}</div><div class="l">avec seulement ce qui est déjà prélevé</div></div>

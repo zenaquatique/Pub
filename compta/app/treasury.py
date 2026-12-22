@@ -107,7 +107,11 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     up_this = sum(u["amount_cents"] for u in pay if u["debit_month"] == this_ym)
     up_next = sum(u["amount_cents"] for u in pay if u["debit_month"] == next_ym)
     up_later = sum(u["amount_cents"] for u in pay if u["debit_month"] > next_ym)
+    ytd = fiscal.summary(con, date(today.year, 1, 1), date(today.year + 1, 1, 1))["indicative_result"]
+    engaged_all = sum(u["amount_cents"] for u in pay)       # tout ce qui est commandé et pas encore prélevé, quel que soit le mois
     return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base,
+            "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,
+            "profit_general": ytd - engaged_all,                              # bénéfice de l'année une fois tout ce qui est engagé payé
             "profit_final_month": cur["indicative_result"] - up_this,        # une fois tout ce qui sera prélevé CE mois retiré
             "profit_next_start": -up_next,                                    # le mois prochain démarre avec ces prélèvements déjà engagés
             "upcoming_this_cents": up_this, "upcoming_next_cents": up_next, "upcoming_later_cents": up_later, "base_month": f"{py}-{pm:02d}", "ca_cur": cur["ca"],

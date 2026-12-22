@@ -534,3 +534,4 @@ def test_treasury_budget_and_commitments(con):
     # la commande prévue (prélevée le 03/01) ne retire rien au bénéfice de décembre mais fait démarrer janvier à -100 €
     assert dec["upcoming_this_cents"] == 0 and dec["upcoming_next_cents"] == 10000 and dec["profit_next_start"] == -10000
     assert dec["profit_final_month"] == dec["profit_cash"]
+    assert dec["profit_general"] == dec["profit_year"] - 10000 and nov["profit_general"] == dec["profit_general"]   # indépendant du mois affiché

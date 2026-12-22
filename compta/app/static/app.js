@@ -380,7 +380,8 @@ async function pTreso(el) {
       <div class="card kpi"><div class="l">CA brut de ${MOIS[mo - 1]}</div><div class="v">${eur(t.ca_cur)}</div></div>
       <div class="card kpi"><div class="l">Bénéfice actuel de ${MOIS[mo - 1]}</div><div class="v ${t.profit_cash < 0 ? "neg" : "pos"}">${eur(t.profit_cash)}</div><div class="l">avec seulement ce qui est déjà prélevé</div></div>
       <div class="card kpi"><div class="l">Bénéfice final de ${MOIS[mo - 1]}</div><div class="v ${t.profit_final_month < 0 ? "neg" : "pos"}">${eur(t.profit_final_month)}</div><div class="l">une fois tout ce qui sera prélevé en ${MOIS[mo - 1]} retiré (${eur(t.upcoming_this_cents)} encore à prélever)</div></div>
-      <div class="card kpi"><div class="l">${MOIS[+t.next_month.slice(5) - 1][0].toUpperCase() + MOIS[+t.next_month.slice(5) - 1].slice(1)} : départ</div><div class="v ${t.profit_next_start < 0 ? "neg" : "pos"}">${eur(t.profit_next_start)}</div><div class="l">prélèvements déjà engagés, comptés en ${MOIS[+t.next_month.slice(5) - 1]} et pas en ${MOIS[mo - 1]}${t.upcoming_later_cents ? ` · ${eur(t.upcoming_later_cents)} plus tard` : ""}</div></div>
+      <div class="card kpi"><div class="l">Déjà engagé pour ${MOIS[+t.next_month.slice(5) - 1]}</div><div class="v" style="color:#b45309">${eur(-t.profit_next_start)}</div><div class="l">commandes de ${MOIS[mo - 1]} prélevées en ${MOIS[+t.next_month.slice(5) - 1]} : à couvrir par les ventes de ${MOIS[+t.next_month.slice(5) - 1]}, pas une perte${t.upcoming_later_cents ? ` · ${eur(t.upcoming_later_cents)} plus tard` : ""}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice de ${MOIS[mo - 1]} une fois tout payé</div><div class="v ${t.profit_final_month + t.profit_next_start - t.upcoming_later_cents < 0 ? "neg" : "pos"}">${eur(t.profit_final_month + t.profit_next_start - t.upcoming_later_cents)}</div><div class="l">bénéfice final − ce qui sera prélevé après (${eur(t.upcoming_next_cents + t.upcoming_later_cents)})</div></div>
       <div class="card kpi"><div class="l">Encore à payer</div><div class="v">${eur(t.upcoming_total)}</div><div class="l">${t.upcoming.length} prélèvement(s) à venir</div></div></div>
     <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
       <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th><th></th></tr>
@@ -388,7 +389,7 @@ async function pTreso(el) {
       ${rows}
       <tr><th colspan="3">Bénéfice actuel (déjà prélevé)</th><th class="n" colspan="3">${eur(t.profit_cash)}</th></tr>
       <tr><th colspan="3">Bénéfice final du mois (prélevé en ${MOIS[mo - 1]})</th><th class="n" colspan="3">${eur(t.profit_final_month)} <span class="mut">(cotisations dues ${eur(t.levies_cur)} comprises)</span></th></tr>
-      <tr><th colspan="3">Départ du mois suivant</th><th class="n" colspan="3">${eur(t.profit_next_start)}</th></tr></table></div>
+      <tr><th colspan="3">Déjà engagé pour le mois suivant</th><th class="n" colspan="3">${eur(-t.profit_next_start)}</th></tr></table></div>
       <p class="mut" style="font-size:.85rem">Touche une enveloppe pour voir ses catégories. Rouge = budget dépassé.</p>
       <details><summary>Modifier les pourcentages (total ${t.pct_total} %)</summary><div class="row" style="flex-wrap:wrap">
         ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br><input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %</label>`).join("")}

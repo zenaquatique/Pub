@@ -45,6 +45,9 @@ CREATE TABLE IF NOT EXISTS shopify_fees(
   key TEXT PRIMARY KEY, date TEXT NOT NULL, status TEXT, charges_cents INTEGER NOT NULL DEFAULT 0,
   refunds_cents INTEGER NOT NULL DEFAULT 0, adjustments_cents INTEGER NOT NULL DEFAULT 0,
   fees_cents INTEGER NOT NULL DEFAULT 0, total_cents INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS planned_expenses(
+  id INTEGER PRIMARY KEY, label TEXT NOT NULL, amount_cents INTEGER NOT NULL, order_date TEXT NOT NULL,
+  debit_date TEXT, category TEXT NOT NULL DEFAULT 'Achats de marchandises', tx_id INTEGER);
 CREATE TABLE IF NOT EXISTS urssaf_declared(
   month TEXT PRIMARY KEY, total_cents INTEGER NOT NULL);   -- montant réellement déclaré/prélevé par l'URSSAF (prime sur le calcul)
 CREATE TABLE IF NOT EXISTS amex_statements(

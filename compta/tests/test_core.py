@@ -21,7 +21,7 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 def con():
     db.init()
     with db.db() as c:
-        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared"):
+        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared", "planned_expenses"):
             c.execute(f"DELETE FROM {t}")
         c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                       [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0"), ("urssaf_rounding", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
@@ -506,3 +506,26 @@ def test_urssaf_rounding_matches_declarations(con):
     # récapitulatifs URSSAF réels : octobre 1 807 € -> 222 + 2 = 224 € ; novembre 1 235 € -> 152 + 1 = 153 €
     assert (oct_["cotisations"], oct_["cfp"], oct_["urssaf_total"]) == (22200, 200, 22400)
     assert (nov["cotisations"], nov["cfp"], nov["cci"], nov["urssaf_total"]) == (15200, 100, 0, 15300)
+
+
+def test_treasury_budget_and_commitments(con):
+    from datetime import date as D
+    from app import treasury
+    con.executemany("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES(?,?,?)",
+                    [("2026-10", 20, 150000), ("2026-11", 20, 100000)])
+    # commande du 12/11 (justificatif) prélevée le 03/12 : compte dans le budget de NOVEMBRE
+    bank.import_rows(con, [{"date": "2026-12-03", "label": "DENERLE", "amount_cents": -30000}])
+    tid = con.execute("SELECT id FROM transactions").fetchone()[0]
+    con.execute("INSERT INTO receipts(filename,stored_path,supplier,doc_date,amount_cents,category,parsed_by,sha256,tx_id) "
+                "VALUES('c.pdf','/x','Denerle','2026-11-12',30000,'Achats de marchandises','h','h1',?)", (tid,))
+    con.execute("INSERT INTO planned_expenses(label,amount_cents,order_date,debit_date,category) "
+                "VALUES('Commande Aquadistri',10000,'2026-12-05','2027-01-03','Achats de marchandises')")
+    con.commit()
+    nov = treasury.month_budget(con, 2026, 11, D(2026, 12, 8))
+    dec = treasury.month_budget(con, 2026, 12, D(2026, 12, 8))
+    stock = lambda m: next(e for e in m["envelopes"] if e["key"] == "stock")
+    assert nov["base_ca"] == 150000 and stock(nov)["budget_cents"] == 48000      # 32 % du CA d'octobre
+    assert stock(nov)["spent_cents"] == 30000 and stock(nov)["remaining_cents"] == 18000
+    assert dec["base_ca"] == 100000 and stock(dec)["spent_cents"] == 10000       # seule la commande prévue du 05/12
+    assert any(u["kind"] == "prevu" for u in dec["upcoming"])
+    assert abs(dec["pct_total"] - 100) < 1e-9

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
+from . import treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -143,6 +143,43 @@ def urssaf_declared(body: DeclaredAmount, uid: int = Auth):
             con.execute("DELETE FROM urssaf_declared WHERE month=?", (body.month,))
         else:
             con.execute("INSERT OR REPLACE INTO urssaf_declared(month,total_cents) VALUES(?,?)", (body.month, round(body.euros * 100)))
+    return {"ok": True}
+
+
+@app.get("/api/treasury")
+def treasury_view(ym: str | None = None, uid: int = Auth):
+    import re
+    t = date.today()
+    ym = ym or f"{t.year}-{t.month:02d}"
+    if not re.fullmatch(r"\d{4}-\d{2}", ym):
+        raise HTTPException(400, "Mois invalide")
+    with db.db() as con:
+        return treasury.month_budget(con, int(ym[:4]), int(ym[5:]), t)
+
+
+class Planned(BaseModel):
+    label: str
+    euros: float
+    order_date: str
+    debit_date: str | None = None
+    category: str = "Achats de marchandises"
+
+
+@app.post("/api/planned")
+def planned_add(body: Planned, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", body.order_date) or body.euros <= 0 or not body.label.strip():
+        raise HTTPException(400, "Libellé, montant positif et date (AAAA-MM-JJ) requis")
+    with db.db() as con:
+        con.execute("INSERT INTO planned_expenses(label,amount_cents,order_date,debit_date,category) VALUES(?,?,?,?,?)",
+                    (body.label.strip()[:120], round(body.euros * 100), body.order_date, body.debit_date or None, body.category))
+    return {"ok": True}
+
+
+@app.delete("/api/planned/{pid}")
+def planned_delete(pid: int, uid: int = Auth):
+    with db.db() as con:
+        con.execute("DELETE FROM planned_expenses WHERE id=?", (pid,))
     return {"ok": True}
 
 

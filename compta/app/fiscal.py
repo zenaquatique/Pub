@@ -28,6 +28,9 @@ DEFAULTS = {
     "card_fee_fixed": "0.25",       # € fixes par commande
     "count_shopify_adjustments": "0",  # 1 = compter les ajustements de versement Shopify en charge (0 : remboursements déjà dans le CA)
     "urssaf_rounding": "1",         # 1 = arrondi à l'euro comme l'URSSAF, 0 = au centime
+    # Budget mensuel en % du CA du mois précédent (somme = 100)
+    "budget_obligatoire": "18", "budget_stock": "32", "budget_logistique": "14", "budget_paiement": "3",
+    "budget_pub": "12", "budget_fixe": "6", "budget_securite": "8", "budget_remuneration": "7",
     "acre_end": "2026-03-31",       # fin de l'ACRE (AAAA-MM-JJ, vide = pas d'ACRE)
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }

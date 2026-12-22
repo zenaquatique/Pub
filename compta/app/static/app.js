@@ -19,7 +19,7 @@ async function api(path, opts = {}) {
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // ---------- Navigation ----------
-const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], urssaf: ["URSSAF", pUrssaf], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
@@ -355,4 +355,57 @@ async function pUrssaf(el) {
     const v = i.value.trim().replace(",", ".");
     await api("/urssaf/declared", {method: "PUT", json: {month: i.dataset.dm, euros: v === "" ? null : parseFloat(v)}}); toast("Enregistré"); pUrssaf(el); }));
   el.querySelectorAll("[data-dk]").forEach(b => b.onclick = guard(async () => { await api("/declare", {method: "POST", json: {key: b.dataset.dk}}); pUrssaf(el); }));
+}
+
+
+// ---------- Trésorerie : budget par enveloppe ----------
+async function pTreso(el) {
+  const now = new Date(), cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  if (!el.dataset.m) el.dataset.m = cur;
+  const [t, dash] = await Promise.all([api("/treasury?ym=" + el.dataset.m), api("/dashboard")]);
+  const cats = dash.categories, mo = +t.month.slice(5), yr = t.month.slice(0, 4);
+  const bm = MOIS[+t.base_month.slice(5) - 1];
+  const rows = t.envelopes.map(e => {
+    const over = e.remaining_cents < 0, pct = Math.min(100, e.used_pct);
+    const det = e.categories.map(c => `<tr class="sub" data-p="${e.key}" hidden><td style="padding-left:1.4rem" class="mut">${esc(c.category)}</td><td></td><td></td><td class="n mut">${eur(c.cents)}</td><td></td><td></td></tr>`).join("");
+    return `<tr class="env" data-k="${e.key}" style="cursor:pointer"><td><b>${esc(e.label)}</b>${e.categories.length ? " ›" : ""}</td><td class="n">${e.pct} %</td><td class="n">${eur(e.budget_cents)}</td>
+      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td>
+      <td style="width:22%"><div class="bar"><i style="width:${pct}%;background:${over ? "#dc2626" : e.used_pct > 80 ? "#d97706" : "var(--p)"}"></i></div></td></tr>${det}`;
+  }).join("");
+  const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "—"}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
+      <td>${u.kind === "prevu" ? `<button class="sec" data-del="${u.id}">Retirer</button>` : u.kind === "urssaf" ? '<a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a>' : ""}</td></tr>`).join("");
+  el.innerHTML = `<div class="card"><div class="row"><input type="month" id="tm2" value="${t.month}" style="max-width:11rem">
+      <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque commande compte dans le mois où tu la passes.</span></div></div>
+    <div class="grid">
+      <div class="card kpi"><div class="l">CA brut de ${MOIS[mo - 1]}</div><div class="v">${eur(t.ca_cur)}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice net actuel (commandes engagées)</div><div class="v ${t.profit_now < 0 ? "neg" : "pos"}">${eur(t.profit_now)}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice déjà décaissé</div><div class="v ${t.profit_cash < 0 ? "neg" : "pos"}">${eur(t.profit_cash)}</div><div class="l">seulement ce qui est déjà prélevé</div></div>
+      <div class="card kpi"><div class="l">Encore à payer</div><div class="v">${eur(t.upcoming_total)}</div><div class="l">${t.upcoming.length} prélèvement(s) à venir</div></div></div>
+    <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
+      <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th><th></th></tr>
+      <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td><td></td></tr>
+      ${rows}
+      <tr><th colspan="3">Bénéfice net actuel</th><th class="n" colspan="3">${eur(t.profit_now)} <span class="mut">(CA − dépenses engagées − cotisations dues ${eur(t.levies_cur)})</span></th></tr></table></div>
+      <p class="mut" style="font-size:.85rem">Touche une enveloppe pour voir ses catégories. Rouge = budget dépassé.</p>
+      <details><summary>Modifier les pourcentages (total ${t.pct_total} %)</summary><div class="row" style="flex-wrap:wrap">
+        ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br><input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %</label>`).join("")}
+        <button class="pri" id="bs">Enregistrer</button></div></details></div>
+    <div class="card"><h2>À venir</h2>${up ? `<div class="tw"><table><tr><th>Libellé</th><th>Prélèvement prévu</th><th>Catégorie</th><th class="n">Montant</th><th></th></tr>${up}</table></div>` : '<p class="mut">Rien à venir.</p>'}
+      <h3>Ajouter une commande payée plus tard</h3><div class="row" style="flex-wrap:wrap">
+        <input id="pl" placeholder="Ex. Commande Denerle" style="flex:1;min-width:10rem"><input id="pa" placeholder="Montant €" size="8" inputmode="decimal">
+        <label style="margin:0">Commande<input type="date" id="po" value="${now.toISOString().slice(0, 10)}"></label>
+        <label style="margin:0">Prélevée le<input type="date" id="pd"></label>
+        <select id="pc">${cats.map(c => `<option ${c === "Achats de marchandises" ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+        <button class="pri" id="pb">Ajouter</button></div>
+      <p class="mut" style="font-size:.85rem">Elle disparaît toute seule de cette liste quand le prélèvement de même montant apparaît dans ta banque. Les PDF de commande déposés dans Justificatifs et pas encore prélevés y figurent aussi.</p></div>`;
+  $("#tm2").onchange = () => { el.dataset.m = $("#tm2").value || cur; pTreso(el); };
+  el.querySelectorAll("tr.env").forEach(tr => tr.onclick = () => el.querySelectorAll(`tr.sub[data-p="${tr.dataset.k}"]`).forEach(r => r.hidden = !r.hidden));
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = guard(async () => { await api("/planned/" + b.dataset.del, {method: "DELETE"}); pTreso(el); }));
+  $("#pb").onclick = guard(async () => {
+    const euros = parseFloat($("#pa").value.replace(",", "."));
+    await api("/planned", {method: "POST", json: {label: $("#pl").value, euros, order_date: $("#po").value, debit_date: $("#pd").value || null, category: $("#pc").value}});
+    toast("Ajouté"); pTreso(el); });
+  $("#bs").onclick = guard(async () => {
+    const body = {}; el.querySelectorAll("[data-b]").forEach(i => body[i.dataset.b] = i.value);
+    await api("/settings", {method: "PUT", json: body}); toast("Enregistré"); pTreso(el); });
 }

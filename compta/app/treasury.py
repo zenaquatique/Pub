@@ -17,6 +17,7 @@ ENVELOPES = [  # clé, libellé, catégories
     ("securite", "Trésorerie de sécurité (à mettre de côté)", []),
     ("remuneration", "Rémunération (bénéfice à te verser)", []),
 ]
+VARIABLE = {"obligatoire", "logistique", "paiement"}
 CAT_TO_ENV = {c: k for k, _, cats in ENVELOPES for c in cats}
 EFF = ("COALESCE((SELECT MIN(r.doc_date) FROM receipts r WHERE r.tx_id=t.id AND r.doc_date IS NOT NULL "
        "AND r.doc_date<t.date AND julianday(t.date)-julianday(r.doc_date)<=45), t.date)")
@@ -100,6 +101,19 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     ob = next(e for e in envs if e["key"] == "obligatoire")
     ob["upcoming_cents"] = sum(u["amount_cents"] for u in upcoming if u["kind"] == "urssaf")  # pas encore compté dans « dépensé »
     ob["remaining_cents"] -= ob["upcoming_cents"]
+    # frais variables (URSSAF, expédition, paiement) : subis, pas pilotables → jamais « dépassés » ; leur dérive réduit le stock
+    for e in envs:
+        if e["key"] in VARIABLE:
+            used = e["spent_cents"] + (e["upcoming_cents"] or 0)
+            e["budget_cents"] = max(e["budget_cents"], used)
+            e["remaining_cents"] = e["budget_cents"] - used
+            e["pct"] = round(e["budget_cents"] / base * 100, 1) if base else e["pct"]
+            e["used_pct"] = round(used / e["budget_cents"] * 100) if e["budget_cents"] else 0
+    stock = next(e for e in envs if e["key"] == "stock")
+    stock["budget_cents"] = max(base - sum(e["budget_cents"] for e in envs if e["key"] != "stock"), 0)   # le stock = ce qu'il reste
+    stock["pct"] = round(stock["budget_cents"] / base * 100, 1) if base else stock["pct"]
+    stock["remaining_cents"] = stock["budget_cents"] - stock["spent_cents"]
+    stock["used_pct"] = round(stock["spent_cents"] / stock["budget_cents"] * 100) if stock["budget_cents"] else 0
     levies = cur["prelevements_total"]
     operating = sum(e["spent_cents"] for e in envs if e["key"] in ("stock", "logistique", "paiement", "pub", "fixe"))
     next_ym = _next_ym(year, month)

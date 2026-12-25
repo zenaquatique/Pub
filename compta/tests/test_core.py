@@ -534,4 +534,9 @@ def test_treasury_budget_and_commitments(con):
     # la commande prévue (prélevée le 03/01) ne retire rien au bénéfice de décembre mais fait démarrer janvier à -100 €
     assert dec["upcoming_this_cents"] == 0 and dec["upcoming_next_cents"] == 10000 and dec["profit_next_start"] == -10000
     assert dec["profit_final_month"] == dec["profit_cash"]
+    assert dec["cash"] is None
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('cash_balance','1000')")
+    c = treasury.month_budget(con, 2026, 12, D(2026, 12, 8))["cash"]
+    assert c["balance_cents"] == 100000 and c["engaged_cents"] == 10000
+    assert c["free_cents"] == 100000 - c["owed_cents"] - 10000
     assert dec["profit_general"] == dec["profit_year"] - 10000 and nov["profit_general"] == dec["profit_general"]   # indépendant du mois affiché

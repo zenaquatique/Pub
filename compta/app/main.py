@@ -513,6 +513,14 @@ def put_settings(body: dict, uid: int = Auth):
                 import re as _re
                 if v != "" and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
                     raise HTTPException(400, "Date ACRE : AAAA-MM-JJ (ou vide)")
+            elif k == "cash_balance_date":
+                pass
+            elif k == "cash_balance":
+                try:
+                    if v != "":
+                        float(v)
+                except ValueError:
+                    raise HTTPException(400, "Solde : un montant en euros")
             elif k == "urssaf_frequency":
                 if v not in ("monthly", "quarterly"):
                     raise HTTPException(400, "Fréquence invalide")

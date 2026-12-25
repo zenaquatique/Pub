@@ -109,7 +109,25 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     up_later = sum(u["amount_cents"] for u in pay if u["debit_month"] > next_ym)
     ytd = fiscal.summary(con, date(today.year, 1, 1), date(today.year + 1, 1, 1))["indicative_result"]
     engaged_all = sum(u["amount_cents"] for u in pay)       # tout ce qui est commandé et pas encore prélevé, quel que soit le mois
-    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base,
+    # --- argent réellement disponible : solde saisi − obligations − commandes engagées, réparti sur les enveloppes
+    cash = None
+    if str(st.get("cash_balance", "")).strip() != "":
+        cash = round(float(st["cash_balance"]) * 100)
+        owed = sum(u["amount_cents"] for u in upcoming if u["kind"] == "urssaf") + (levies if is_cur else 0)
+        free = cash - owed - engaged_all
+        free_pos = max(free, 0)
+        flex = [e for e in envs if e["key"] != "obligatoire"]
+        want = {e["key"]: max(e["remaining_cents"], 0) for e in flex}
+        tot = sum(want.values())
+        k = min(1.0, free_pos / tot) if tot else 0.0
+        for e in envs:
+            if e["key"] == "obligatoire":
+                e["available_cents"] = max(min(cash, owed), 0)    # ce qu'il faut garder pour l'URSSAF et les cotisations
+            else:
+                e["available_cents"] = round(want[e["key"]] * k)
+        cash = {"balance_cents": cash, "date": st.get("cash_balance_date", ""), "owed_cents": owed, "engaged_cents": engaged_all,
+                "free_cents": free, "unassigned_cents": max(free_pos - sum(e["available_cents"] for e in flex), 0)}
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash,
             "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,
             "profit_general": ytd - engaged_all,                              # bénéfice de l'année une fois tout ce qui est engagé payé
             "profit_final_month": cur["indicative_result"] - up_this,        # une fois tout ce qui sera prélevé CE mois retiré

@@ -370,6 +370,7 @@ async function pTreso(el) {
     const det = e.categories.map(c => `<tr class="sub" data-p="${e.key}" hidden><td style="padding-left:1.4rem" class="mut">${esc(c.category)}</td><td></td><td></td><td class="n mut">${eur(c.cents)}</td><td></td><td></td></tr>`).join("");
     return `<tr class="env" data-k="${e.key}" style="cursor:pointer"><td><b>${esc(e.label)}</b>${e.categories.length ? " ›" : ""}</td><td class="n">${e.pct} %</td><td class="n">${eur(e.budget_cents)}</td>
       <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td>
+      ${t.cash ? `<td class="n"><b>${eur(e.available_cents)}</b></td>` : ""}
       <td style="width:22%"><div class="bar"><i style="width:${pct}%;background:${over ? "#dc2626" : e.used_pct > 80 ? "#d97706" : "var(--p)"}"></i></div></td></tr>${det}`;
   }).join("");
   const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "vers " + MOIS[+u.debit_month.slice(5) - 1]}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
@@ -383,9 +384,16 @@ async function pTreso(el) {
       <div class="card kpi"><div class="l">Déjà engagé pour ${MOIS[+t.next_month.slice(5) - 1]}</div><div class="v" style="color:#b45309">${eur(-t.profit_next_start)}</div><div class="l">commandes de ${MOIS[mo - 1]} prélevées en ${MOIS[+t.next_month.slice(5) - 1]} : à couvrir par les ventes de ${MOIS[+t.next_month.slice(5) - 1]}, pas une perte${t.upcoming_later_cents ? ` · ${eur(t.upcoming_later_cents)} plus tard` : ""}</div></div>
       <div class="card kpi"><div class="l">Bénéfice général ${t.general_year} une fois tout payé</div><div class="v ${t.profit_general < 0 ? "neg" : "pos"}">${eur(t.profit_general)}</div><div class="l">résultat de l'année ${eur(t.profit_year)} − ${eur(t.engaged_all_cents)} déjà engagés et pas encore prélevés. Ne dépend pas du mois affiché.</div></div>
       <div class="card kpi"><div class="l">Encore à payer</div><div class="v">${eur(t.upcoming_total)}</div><div class="l">${t.upcoming.length} prélèvement(s) à venir</div></div></div>
+    <div class="card"><h2>Argent disponible sur mon compte</h2>
+      <div class="row" style="flex-wrap:wrap"><label style="margin:0">Solde actuel de mes comptes (€)<br><input id="cb" inputmode="decimal" size="9" value="${t.cash ? t.cash.balance_cents / 100 : ""}"></label>
+        <button class="pri" id="cbs">Enregistrer</button></div>
+      ${t.cash ? `<p class="mut" style="font-size:.9rem">Saisi le ${t.cash.date ? dfr(t.cash.date) : "?"}. ${eur(t.cash.balance_cents)} − ${eur(t.cash.owed_cents)} d'URSSAF/cotisations à garder − ${eur(t.cash.engaged_cents)} de commandes déjà engagées =
+        <b class="${t.cash.free_cents < 0 ? "neg" : "pos"}">${eur(t.cash.free_cents)} réellement libres</b>${t.cash.free_cents < 0 ? " (tu es à découvert une fois tout payé)" : ""}.
+        La colonne « Dispo sur le compte » du tableau ci-dessous répartit cet argent entre les enveloppes, sans dépasser le budget restant de chacune.${t.cash.unassigned_cents ? ` ${eur(t.cash.unassigned_cents)} ne sont affectés à aucune enveloppe.` : ""}</p>`
+        : '<p class="mut" style="font-size:.9rem">Entre le solde de tes comptes (Banque Populaire + Fortuneo + Amex) pour voir combien tu peux dépenser dans chaque enveloppe : stock, pub, rémunération…</p>'}</div>
     <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
-      <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th><th></th></tr>
-      <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td><td></td></tr>
+      <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th>${t.cash ? '<th class="n">Dispo sur le compte</th>' : ""}<th></th></tr>
+      <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td>${t.cash ? "<td></td>" : ""}<td></td></tr>
       ${rows}
       <tr><th colspan="3">Bénéfice actuel (déjà prélevé)</th><th class="n" colspan="3">${eur(t.profit_cash)}</th></tr>
       <tr><th colspan="3">Bénéfice final du mois (prélevé en ${MOIS[mo - 1]})</th><th class="n" colspan="3">${eur(t.profit_final_month)} <span class="mut">(cotisations dues ${eur(t.levies_cur)} comprises)</span></th></tr>
@@ -409,6 +417,9 @@ async function pTreso(el) {
     const euros = parseFloat($("#pa").value.replace(",", "."));
     await api("/planned", {method: "POST", json: {label: $("#pl").value, euros, order_date: $("#po").value, debit_date: $("#pd").value || null, category: $("#pc").value}});
     toast("Ajouté"); pTreso(el); });
+  $("#cbs").onclick = guard(async () => {
+    await api("/settings", {method: "PUT", json: {cash_balance: $("#cb").value.trim(), cash_balance_date: now.toISOString().slice(0, 10)}});
+    toast("Solde enregistré"); pTreso(el); });
   $("#bs").onclick = guard(async () => {
     const body = {}; el.querySelectorAll("[data-b]").forEach(i => body[i.dataset.b] = i.value);
     await api("/settings", {method: "PUT", json: body}); toast("Enregistré"); pTreso(el); });

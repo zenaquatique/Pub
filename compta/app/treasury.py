@@ -79,7 +79,7 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
             add(u["category"], u["amount_cents"])
     # 4) URSSAF du mois précédent encore à prélever
     is_cur = (today.year, today.month) == (year, month)
-    if is_cur:
+    if is_cur or (year, month) == (today.year + (today.month == 12), today.month % 12 + 1):   # mois en cours ou mois prochain
         due = prev["urssaf_total"] + prev["liberatoire"]
         paid = -fiscal._sum(con, "SELECT SUM(amount_cents) FROM transactions WHERE category='Cotisations URSSAF' AND date>=? AND date<?",
                             (a.isoformat(), b.isoformat()))

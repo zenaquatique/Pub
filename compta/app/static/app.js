@@ -363,6 +363,10 @@ async function pTreso(el) {
   const now = new Date(), cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   if (!el.dataset.m) el.dataset.m = cur;
   const [t, dash] = await Promise.all([api("/treasury?ym=" + el.dataset.m), api("/dashboard")]);
+  const nx = await api("/treasury?ym=" + t.next_month);
+  const nmo = MOIS[+t.next_month.slice(5) - 1];
+  const nrows = nx.envelopes.filter(e => !["securite", "remuneration"].includes(e.key)).map(e => `<tr><td>${esc(e.label.split(" (")[0])}</td><td class="n">${eur(e.budget_cents)}</td>
+      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${e.remaining_cents < 0 ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td></tr>`).join("");
   const cats = dash.categories, mo = +t.month.slice(5), yr = t.month.slice(0, 4);
   const bm = MOIS[+t.base_month.slice(5) - 1];
   const rows = t.envelopes.map(e => {
@@ -391,6 +395,9 @@ async function pTreso(el) {
         <b class="${t.cash.free_cents < 0 ? "neg" : "pos"}">${eur(t.cash.free_cents)} réellement libres</b>${t.cash.free_cents < 0 ? " (tu es à découvert une fois tout payé)" : ""}.
         La colonne « Dispo sur le compte » du tableau ci-dessous répartit cet argent entre les enveloppes, sans dépasser le budget restant de chacune.${t.cash.unassigned_cents ? ` ${eur(t.cash.unassigned_cents)} ne sont affectés à aucune enveloppe.` : ""}</p>`
         : '<p class="mut" style="font-size:.9rem">Entre le solde de tes comptes (Banque Populaire + Fortuneo + Amex) pour voir combien tu peux dépenser dans chaque enveloppe : stock, pub, rémunération…</p>'}</div>
+    <div class="card"><h2>Budget de ${nmo} (déjà engagé)</h2><div class="tw"><table>
+      <tr><th>Enveloppe</th><th class="n">Budget</th><th class="n">Déjà engagé</th><th class="n">Il reste</th></tr>${nrows}</table></div>
+      <p class="mut" style="font-size:.85rem">Les commandes que tu passes maintenant et qui seront prélevées en ${nmo} comptent ici. Budget = % du CA de ${MOIS[mo - 1]} (${eur(nx.base_ca)} pour l'instant) : il grandit avec tes ventes du mois.</p></div>
     <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
       <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th>${t.cash ? '<th class="n">Dispo sur le compte</th>' : ""}<th></th></tr>
       <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td>${t.cash ? "<td></td>" : ""}<td></td></tr>

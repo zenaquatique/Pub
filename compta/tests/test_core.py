@@ -527,7 +527,7 @@ def test_treasury_budget_and_commitments(con):
     stock = lambda m: next(e for e in m["envelopes"] if e["key"] == "stock")
     assert nov["base_ca"] == 150000 and stock(nov)["budget_cents"] == 69000      # reste = CA − (URSSAF M-2 + impôt 3 %) − expédition − paiement − pub − fixes
     assert stock(nov)["spent_cents"] == 0                                        # le prélèvement du 03/12 n'est pas en novembre
-    assert dec["base_ca"] == 125000 and stock(dec)["spent_cents"] == 30000       # prélevé le 03/12 : budget de décembre
+    assert dec["base_ca"] == 100000 and stock(dec)["spent_cents"] == 30000       # prélevé le 03/12 : budget de décembre
     assert stock(jan)["spent_cents"] == 10000                                    # commande prévue prélevée le 03/01 : budget de janvier
     assert any(u["kind"] == "prevu" for u in dec["upcoming"])
     # la commande prévue (prélevée le 03/01) ne retire rien au bénéfice de décembre mais fait démarrer janvier à -100 €

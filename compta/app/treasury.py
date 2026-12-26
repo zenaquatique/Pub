@@ -65,7 +65,8 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
             ys, ms_ = ys - 1, 12
         last3.append(fiscal.month_summary(con, ys, ms_)["ca"])
     nz = [c for c in last3 if c > 0]
-    base = round(sum(nz) / len(nz)) if nz else cur["ca"]
+    avg = round(sum(nz) / len(nz)) if nz else cur["ca"]
+    base = min(avg, last3[0]) if last3[0] > 0 else avg      # prudence : jamais plus que le dernier mois, pour ne pas finir dans le rouge
     spent: dict[str, dict[str, int]] = {k: {} for k, _, _ in ENVELOPES}
     add = lambda cat, cents: spent[_env(cat)].__setitem__(cat, spent[_env(cat)].get(cat, 0) + cents)
     # 1) dépenses bancaires, au mois du prélèvement

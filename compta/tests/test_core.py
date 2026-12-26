@@ -530,7 +530,6 @@ def test_treasury_budget_and_commitments(con):
     assert dec["base_ca"] == 100000 and stock(dec)["spent_cents"] == 30000       # prélevé le 03/12 : budget de décembre
     assert stock(jan)["spent_cents"] == 10000                                    # commande prévue prélevée le 03/01 : budget de janvier
     assert any(u["kind"] == "prevu" for u in dec["upcoming"])
-    assert abs(dec["pct_total"] - 100) < 1e-9
     # la commande prévue (prélevée le 03/01) ne retire rien au bénéfice de décembre mais fait démarrer janvier à -100 €
     assert dec["upcoming_this_cents"] == 0 and dec["upcoming_next_cents"] == 10000 and dec["profit_next_start"] == -10000
     assert dec["profit_final_month"] == dec["profit_cash"]

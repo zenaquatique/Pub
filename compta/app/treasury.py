@@ -93,7 +93,7 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     envs = []
     for k, label, _ in ENVELOPES:
         pct = float(st[f"budget_{k}"])
-        budget = round(base * pct / 100)
+        budget = round((pprev["ca"] if k == "obligatoire" else base) * pct / 100)   # URSSAF : CA d'il y a 2 mois (déclaré M-1, prélevé M)
         s = sum(spent[k].values())
         envs.append({"key": k, "label": label, "pct": pct, "budget_cents": budget, "spent_cents": s,
                      "upcoming_cents": 0, "remaining_cents": budget - s, "used_pct": round(s / budget * 100) if budget else 0,
@@ -110,7 +110,8 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
             if used > e["budget_cents"]:
                 excess += used - e["budget_cents"]
                 e["budget_cents"] = used
-                e["pct"] = round(used / base * 100, 1) if base else e["pct"]
+                den = pprev["ca"] if e["key"] == "obligatoire" else base
+                e["pct"] = round(used / den * 100, 1) if den else e["pct"]
                 e["remaining_cents"] = 0
                 e["used_pct"] = 100
     if excess:

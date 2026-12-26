@@ -1,0 +1,434 @@
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const eur = c => (c / 100).toLocaleString("fr-FR", {style: "currency", currency: "EUR"});
+const dfr = d => d ? d.split("-").reverse().join("/") : "";
+const MOIS = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"];
+let YEAR = new Date().getFullYear();
+let ME = null, MONTH = new Date().toISOString().slice(0, 7);
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.className = "show"; setTimeout(() => t.className = "", 3500); }
+
+async function api(path, opts = {}) {
+  if (opts.json) { opts.body = JSON.stringify(opts.json); opts.headers = {"Content-Type": "application/json"}; }
+  const r = await fetch("/api" + path, {credentials: "same-origin", ...opts});
+  if (r.status === 401 && path !== "/login" && path !== "/me") { ME = null; render(); throw new Error("Session expirée"); }
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch {} throw new Error(m); }
+  return r.json();
+}
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
+
+// ---------- Navigation ----------
+const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+  ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
+function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
+window.addEventListener("hashchange", render);
+
+async function render() {
+  const root = $("#app");
+  if (!ME) { try { ME = await api("/me"); } catch { return loginView(root); } }
+  const cur = page();
+  root.innerHTML = `<header><h1>💧 ${esc(ME.company)} · Compta</h1><button id="out">Quitter</button></header>
+    <nav>${Object.entries(PAGES).map(([k, [t]]) => `<a href="#${k}" class="${k === cur ? "on" : ""}">${t}</a>`).join("")}</nav>
+    <main id="main">Chargement…</main>`;
+  $("#out").onclick = guard(async () => { await api("/logout", {method: "POST"}); ME = null; render(); });
+  guard(PAGES[cur][1])($("#main"));
+}
+
+function loginView(root) {
+  root.innerHTML = `<div class="login"><h2>💧 Compta ZenAquatique</h2><div class="card">
+    <label>Email</label><input id="em" type="email" autocomplete="username">
+    <label>Mot de passe</label><input id="pw" type="password" autocomplete="current-password">
+    <label>Code 2FA (6 chiffres)</label><input id="cd" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="8" style="letter-spacing:.3em;font-size:1.2rem;color:#000;background:#fff">
+    <p><button class="pri" id="go" style="width:100%">Se connecter</button></p></div></div>`;
+  const go = guard(async () => {
+    await api("/login", {method: "POST", json: {email: $("#em").value, password: $("#pw").value, code: $("#cd").value.replace(/\D/g, "")}});
+    ME = null; render();
+  });
+  $("#go").onclick = go; $("#cd").addEventListener("keydown", e => { if (e.key === "Enter") go(); });
+}
+
+const yearPicker = () => `<select id="yp">${[0,1,2,3].map(i => new Date().getFullYear() - i).map(v => `<option ${v === YEAR ? "selected" : ""}>${v}</option>`).join("")}</select>`;
+const bindYear = (el, fn) => { const s = el.querySelector("#yp"); if (s) s.onchange = () => { YEAR = +s.value; fn(el); }; };
+const monthPicker = (id) => `<input type="month" id="${id}" value="${MONTH}" style="max-width:11rem">`;
+
+// ---------- Graphique (cases à cocher + agrandissement) ----------
+const SERIES = [["CA", "#0b6e8a", x => x.ca], ["Charges", "#d97706", x => x.operating_expenses],
+  ["Cotisations + impôt", "#7c3aed", x => x.prelevements_total], ["Bénéfice", "#16a34a", x => x.indicative_result],
+  ["Marge brute", "#db2777", x => x.gross_margin]];
+let SERIES_ON = new Set(JSON.parse(localStorage.getItem("series_on") || '["CA","Charges","Cotisations + impôt","Bénéfice"]'));
+const MC = ["jan","fév","mar","avr","mai","juin","juil","août","sep","oct","nov","déc"];
+function chartSvg(months, big) {
+  const act = SERIES.filter(([n]) => SERIES_ON.has(n));
+  const vals = act.flatMap(([, , f]) => months.map(f));
+  const hi = Math.max(1, ...vals), lo = Math.min(0, ...vals), H = 150, W = 340, X0 = 22;
+  const yy = v => 10 + (hi - v) / (hi - lo) * H, xx = i => X0 + i * (W - X0) / 11;
+  const lines = act.map(([, c, f]) => `<polyline fill="none" stroke="${c}" stroke-width="2" points="${months.map((m, i) => xx(i) + "," + yy(f(m))).join(" ")}"/>` +
+    months.map((m, i) => `<circle cx="${xx(i)}" cy="${yy(f(m))}" r="2.2" fill="${c}"><title>${MC[i]} : ${eur(f(m))}</title></circle>`).join("")).join("");
+  const grid = [0, .25, .5, .75, 1].map(t => { const v = lo + (hi - lo) * t; return `<line x1="${X0}" x2="${W + 10}" y1="${yy(v)}" y2="${yy(v)}" stroke="#e3e9ec"/><text x="${X0 - 3}" y="${yy(v) + 3}" font-size="7" text-anchor="end" fill="#6a7c84">${Math.round(v / 10000) / 10}k</text>`; }).join("");
+  const xl = MC.map((n, i) => `<text x="${xx(i)}" y="${H + 24}" font-size="7.5" text-anchor="middle" fill="#6a7c84">${n}</text>`).join("");
+  return `<svg viewBox="0 0 ${W + 14} ${H + 30}" width="100%" style="${big ? "max-height:80vh" : "cursor:zoom-in"}" class="${big ? "" : "zoom"}">${grid}${xl}${lines}</svg>`;
+}
+function chartBlock(months, big) {
+  const legend = SERIES.map(([n, c]) => `<label style="display:inline-flex;align-items:center;gap:.3rem;margin:0 .8rem .3rem 0;white-space:nowrap;cursor:pointer">
+    <input type="checkbox" data-s="${esc(n)}" ${SERIES_ON.has(n) ? "checked" : ""}><i style="display:inline-block;width:.9rem;height:.28rem;background:${c}"></i>${n}</label>`).join("");
+  return chartSvg(months, big) + `<div class="mut" style="font-size:.9rem;margin-top:.4rem">${legend}</div>` + (big ? "" : '<div class="mut" style="font-size:.8rem">Touchez le graphique pour l\'agrandir.</div>');
+}
+function bindChart(root, months, big) {
+  const redraw = () => { root.innerHTML = chartBlock(months, big); bindChart(root, months, big); };
+  root.querySelectorAll("[data-s]").forEach(cb => cb.onchange = () => {
+    cb.checked ? SERIES_ON.add(cb.dataset.s) : SERIES_ON.delete(cb.dataset.s);
+    localStorage.setItem("series_on", JSON.stringify([...SERIES_ON])); redraw(); });
+  const z = root.querySelector("svg.zoom"); if (z) z.onclick = () => openModal(months);
+}
+function openModal(months) {
+  const o = document.createElement("div"); o.id = "modal";
+  o.innerHTML = `<div class="mbox"><button class="sec mclose">✕ Fermer</button><div id="mch"></div></div>`;
+  document.body.appendChild(o);
+  const box = o.querySelector("#mch"); box.innerHTML = chartBlock(months, true); bindChart(box, months, true);
+  const close = () => { o.remove(); const c = $("#ch"); if (c) { c.innerHTML = chartBlock(months); bindChart(c, months); } };
+  o.querySelector(".mclose").onclick = close; o.onclick = e => { if (e.target === o) close(); };
+}
+
+// ---------- Tableau de bord ----------
+async function pDash(el) {
+  const d = await api("/dashboard?year=" + YEAR), m = d.month, y = d.year;
+  const isCur = YEAR === new Date(d.today).getFullYear(), curM = isCur ? new Date(d.today).getMonth() : 11;
+  const chart = chartBlock(y.months.slice(0, curM + 1));
+  const rows = y.months.slice(0, curM + 1).map((m, i) => `<tr><td>${MOIS[i]}${m.ca_is_estimate ? " *" : ""}</td><td class="n">${eur(m.ca)}</td><td class="n">${eur(m.operating_expenses)}</td>
+    <td class="n">${eur(m.prelevements_total)}</td><td class="n ${m.indicative_result < 0 ? "neg" : "pos"}"><b>${eur(m.indicative_result)}</b></td></tr>`).join("");
+  const tot = `<tr><td><b>Total ${YEAR}</b></td><td class="n"><b>${eur(y.ca)}</b></td><td class="n"><b>${eur(y.operating_expenses)}</b></td>
+    <td class="n"><b>${eur(y.prelevements_total)}</b></td><td class="n ${y.indicative_result < 0 ? "neg" : "pos"}"><b>${eur(y.indicative_result)}</b></td></tr>`;
+  const pct = Math.min(100, y.ca / y.plafond * 100), pt = Math.min(100, y.ca / y.seuil_tva * 100);
+  el.innerHTML = `
+  ${d.alerts.map(a => `<div class="alert ${a.level}">${esc(a.text)}
+     ${a.declare_key ? `<p style="margin:.5rem 0 0"><a class="btn pri" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Déclarer sur autoentrepreneur.urssaf.fr ↗</a>
+     <button class="sec" data-dk="${a.declare_key}">Marquer comme déclaré</button></p>` : ""}</div>`).join("")}
+  <div class="grid">
+    <div class="card kpi"><div class="l">CA ${MOIS[new Date(d.today).getMonth()]}</div><div class="v">${eur(m.ca)}</div><div class="l">${m.shop_orders} commande(s) Shopify</div></div>
+    <div class="card kpi"><div class="l">À payer URSSAF + impôt (mois)</div><div class="v">${eur(m.prelevements_total)}</div></div>
+    <div class="card kpi"><div class="l">CA ${YEAR}</div><div class="v">${eur(y.ca)}</div></div>
+    <div class="card kpi"><div class="l">Marge brute (CA − achats − expédition − emballages)</div><div class="v">${eur(y.gross_margin)}</div><div class="l">${y.ca ? (y.gross_margin / y.ca * 100).toFixed(0) : 0} % du CA</div></div>
+    <div class="card kpi"><div class="l">Résultat indicatif (année)</div><div class="v ${y.indicative_result < 0 ? "neg" : "pos"}">${eur(y.indicative_result)}</div></div>
+  </div>
+  <div class="card"><div class="row"><b>Année</b>${yearPicker()}</div></div>
+  <div class="card"><h2>Évolution mois par mois</h2><div id="ch">${chart}</div></div>
+  <div class="card"><h2>Résultats de chaque mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Charges</th><th class="n">Cotis. + impôt</th><th class="n">Bénéfice</th></tr>${rows}${tot}</table></div>
+    <p class="mut" style="font-size:.85rem">Bénéfice = CA − charges d'exploitation − cotisations URSSAF/CFP/CCI − versement libératoire (indicatif). * CA estimé d'après les versements bancaires.</p></div>
+  <div class="card"><h2>Mes démarches</h2><div class="row">
+    <a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Déclarer / payer l'URSSAF ↗</a>
+    <a class="btn" href="https://www.impots.gouv.fr/" target="_blank" rel="noopener">impots.gouv.fr ↗</a>
+    <a class="btn" href="https://s1aeuj-nn.myshopify.com/admin" target="_blank" rel="noopener">Shopify ↗</a></div>
+    <p class="mut" style="font-size:.85rem">Si tu optes pour le versement libératoire, l'impôt se paie avec les cotisations sur le site de l'URSSAF ; sinon il est calculé avec ta déclaration de revenus (impots.gouv.fr).</p></div>
+  <div class="card"><h2>Seuils de l'année</h2>
+    <div class="row mut">Plafond micro-BIC ${eur(y.plafond)} — ${pct.toFixed(1)} %</div><div class="bar"><i style="width:${pct}%"></i></div>
+    <div class="row mut" style="margin-top:.6rem">Franchise de TVA ${eur(y.seuil_tva)} — ${pt.toFixed(1)} %</div><div class="bar"><i style="width:${pt}%"></i></div></div>`;
+  bindChart(el, y.months.slice(0, curM + 1)); bindYear(el, pDash);
+  el.querySelectorAll("[data-dk]").forEach(b => b.onclick = guard(async () => {
+    await api("/declare", {method: "POST", json: {key: b.dataset.dk}}); toast("Noté"); render(); }));
+}
+
+// ---------- Banque ----------
+async function pTx(el) {
+  el.innerHTML = `<div class="card"><h2>Importer un relevé de compte (PDF, CSV ou OFX)</h2>
+    <p class="mut">Une fois par mois : téléchargez le relevé depuis votre banque, choisissez le compte, puis déposez le fichier ici. Les doublons sont ignorés. Les virements entre vos propres comptes sont ignorés automatiquement.</p>
+    <div class="row"><select id="ba"><option>Banque Populaire</option><option>Fortuneo</option><option>American Express</option><option>Autre compte</option></select>
+    <input type="file" id="bf" accept=".pdf,.csv,.ofx,.qfx,.txt" multiple> <button class="pri" id="bi">Importer</button></div><div id="bres"></div></div>
+    <div class="card"><div class="row">${monthPicker("tm")}<input id="tq" placeholder="Rechercher…" style="flex:1">
+      <label style="margin:0"><input type="checkbox" id="tu"> À classer</label></div><div class="tw" id="tl"></div></div>`;
+  $("#bi").onclick = guard(async () => {
+    const files = [...$("#bf").files]; if (!files.length) return toast("Choisissez un ou plusieurs fichiers");
+    const out = [];
+    for (const f of files) {
+      const fd = new FormData(); fd.append("file", f); fd.append("account", $("#ba").value);
+      try {
+        const r = await api("/bank/import", {method: "POST", body: fd});
+        out.push(`<div class="alert info"><b>${esc(f.name)}</b> : ${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Virements internes repérés : ${r.internal_transfers_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`);
+      } catch (e) { out.push(`<div class="alert danger"><b>${esc(f.name)}</b> : ${esc(e.message)}</div>`); }
+      $("#bres").innerHTML = out.join("");
+    }
+    load();
+  });
+  const cats = (await api("/dashboard")).categories;
+  const load = guard(async () => {
+    MONTH = $("#tm").value || MONTH;
+    const q = new URLSearchParams({month: $("#tm").value, q: $("#tq").value, only_unclassified: $("#tu").checked});
+    if (!$("#tm").value) q.delete("month");
+    const rows = await api("/transactions?" + q);
+    $("#tl").innerHTML = `<table><tr><th>Date</th><th>Libellé</th><th>Compte</th><th>Catégorie</th><th>Type</th><th class="n">Montant</th><th>PJ</th></tr>` +
+      rows.map(t => `<tr><td>${dfr(t.date)}</td><td>${esc(t.label)}</td><td class="mut">${esc((t.account||"").split(" ")[0])}</td>
+      <td><input list="cl" value="${esc(t.category)}" data-id="${t.id}" data-f="category" size="16"></td>
+      <td><select data-id="${t.id}" data-f="kind">${["recette","depense","payout","ignore","settlement"].map(k => `<option ${k === t.kind ? "selected" : ""}>${k}</option>`).join("")}</select></td>
+      <td class="n ${t.amount_cents < 0 ? "neg" : "pos"}">${eur(t.amount_cents)}</td>
+      <td>${t.receipts ? '<span class="tag good">✓</span>' : (t.amount_cents < 0 ? '<span class="tag bad">manque</span>' : "")}</td></tr>`).join("") +
+      `</table><datalist id="cl">${[...new Set([...cats, "A classer", "Cotisations URSSAF", "Impots", "Versement Shopify", "Versement Stripe", "Versement PayPal", "Virement interne", "Prelevement personnel"])].map(c => `<option>${esc(c)}</option>`).join("")}</datalist>`;
+    $("#tl").querySelectorAll("[data-id]").forEach(i => i.onchange = guard(async () => {
+      await api("/transactions/" + i.dataset.id, {method: "PATCH", json: {[i.dataset.f]: i.value, learn: i.dataset.f === "category"}});
+      toast("Enregistré");
+    }));
+  });
+  $("#tm").onchange = load; $("#tq").oninput = load; $("#tu").onchange = load; load();
+}
+
+// ---------- Justificatifs ----------
+async function pRec(el) {
+  el.innerHTML = `<div class="card"><h2>Ajouter des justificatifs (PDF)</h2>
+    <div class="drop" id="dz">Glissez vos PDF ici ou <input type="file" id="rf" accept="application/pdf" multiple></div>
+    <p><button class="pri" id="ru">Envoyer</button></p><div id="rres"></div>
+    <p class="mut">${ME.gemini_configured ? "Lecture automatique par IA activée." : "Lecture IA non configurée : lecture simplifiée (vérifiez les montants)."}</p></div>
+    <div class="card"><h2>Justificatifs</h2><div class="tw" id="rl"></div></div>`;
+  const dz = $("#dz");
+  dz.ondragover = e => e.preventDefault();
+  dz.ondrop = e => { e.preventDefault(); $("#rf").files = e.dataTransfer.files; };
+  $("#ru").onclick = guard(async () => {
+    const fs = $("#rf").files; if (!fs.length) return toast("Choisissez au moins un PDF");
+    const fd = new FormData(); [...fs].forEach(f => fd.append("files", f));
+    $("#ru").disabled = true;
+    try {
+      const res = await api("/receipts", {method: "POST", body: fd});
+      $("#rres").innerHTML = res.map(r => r.error ? `<div class="alert danger">${esc(r.filename)} : ${esc(r.error)}</div>`
+        : `<div class="alert info">${esc(r.filename)} → ${esc(r.supplier)} · ${r.amount_cents != null ? eur(r.amount_cents) : "montant ?"} · ${r.tx_id ? "rattaché à une dépense ✓" : "pas encore rattaché"}</div>`).join("");
+      $("#rf").value = ""; load();
+    } finally { $("#ru").disabled = false; }
+  });
+  const load = guard(async () => {
+    const rows = await api("/receipts");
+    $("#rl").innerHTML = rows.length ? `<table><tr><th>Date</th><th>Fournisseur</th><th>Catégorie</th><th class="n">Montant</th><th>Banque</th><th></th></tr>` +
+      rows.map(r => `<tr><td>${dfr(r.doc_date)}</td><td>${esc(r.supplier)}</td><td>${esc(r.category)}</td>
+      <td class="n">${r.amount_cents != null ? eur(r.amount_cents) : "?"}</td>
+      <td>${r.tx_id ? `<span class="tag good">${dfr(r.tx_date)} ${esc((r.tx_label || "").slice(0, 25))}</span>` : '<span class="tag bad">non rattaché</span>'}</td>
+      <td><a href="/api/receipts/${r.id}/file" target="_blank">Voir</a> · <a href="#" data-e="${r.id}">Corriger</a> · <a href="#" data-d="${r.id}">Suppr.</a></td></tr>`).join("") + "</table>"
+      : '<p class="mut">Aucun justificatif.</p>';
+    $("#rl").querySelectorAll("[data-d]").forEach(a => a.onclick = guard(async e => { e.preventDefault();
+      if (confirm("Supprimer ce justificatif ?")) { await api("/receipts/" + a.dataset.d, {method: "DELETE"}); load(); } }));
+    $("#rl").querySelectorAll("[data-e]").forEach(a => a.onclick = guard(async e => { e.preventDefault();
+      const r = rows.find(x => x.id == a.dataset.e);
+      const sup = prompt("Fournisseur", r.supplier); if (sup === null) return;
+      const amt = prompt("Montant TTC (€)", r.amount_cents != null ? r.amount_cents / 100 : ""); if (amt === null) return;
+      const dt = prompt("Date (AAAA-MM-JJ)", r.doc_date || ""); if (dt === null) return;
+      await api("/receipts/" + r.id, {method: "PATCH", json: {supplier: sup, amount_cents: Math.round(parseFloat(amt.replace(",", ".")) * 100), doc_date: dt || null, unlink: true}});
+      await api("/receipts/" + r.id, {method: "PATCH", json: {}}); load(); }));
+  });
+  load();
+}
+
+// ---------- Ventes Shopify ----------
+async function pVentes(el) {
+  el.innerHTML = `<div class="card"><h2>Importer un export Shopify (CSV)</h2>
+    <p class="mut">Deux possibilités, déposez l'un ou l'autre ici : l'export des commandes (Commandes → Exporter → « Toutes les commandes » → CSV), ou le rapport mensuel (Analyses → Ventes totales au fil du temps → Mois → Exporter). Sans doublon à la réimportation.</p>
+    <input type="file" id="vf" accept=".csv,.txt"> <button class="pri" id="vi">Importer</button><div id="vr"></div>
+    ${ME.shopify_configured ? '<hr><button class="sec" id="vs">Synchroniser via l\'API Shopify</button>' : ""}</div>
+    <div class="card"><div class="row">${monthPicker("vm")}</div></div>
+    <div class="card"><h2>Commandes</h2><div class="tw" id="vo"></div></div>
+    <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
+  const load = guard(async () => {
+    MONTH = $("#vm").value || MONTH;
+    const r = await api("/orders?month=" + $("#vm").value);
+    const tot = r.orders.reduce((s, o) => s + o.gross_cents - o.refunded_cents, 0);
+    $("#vo").innerHTML = `<table><tr><th>Date</th><th>Commande</th><th>Client</th><th class="n">Montant</th><th class="n">Remb.</th></tr>` +
+      r.orders.map(o => `<tr><td>${dfr(o.paid_date)}</td><td>${esc(o.name)}</td><td>${esc(o.customer)}</td><td class="n">${eur(o.gross_cents)}</td><td class="n">${o.refunded_cents ? eur(o.refunded_cents) : ""}</td></tr>`).join("") +
+      `<tr><th colspan="3">Total net</th><th class="n" colspan="2">${eur(tot)}</th></tr></table>`;
+    $("#vp").innerHTML = `<table><tr><th>Date</th><th class="n">Montant</th><th>Banque</th></tr>` + r.payouts.map(p =>
+      `<tr><td>${dfr(p.date)}</td><td class="n">${eur(p.amount_cents)}</td><td>${p.tx_id ? '<span class="tag good">rapproché</span>' : '<span class="tag bad">non retrouvé</span>'}</td></tr>`).join("") + "</table>";
+  });
+  $("#vm").onchange = load;
+  $("#vi").onclick = guard(async () => {
+    const f = $("#vf").files[0]; if (!f) return toast("Choisissez un fichier");
+    const fd = new FormData(); fd.append("file", f);
+    const r = await api("/shopify/import-csv", {method: "POST", body: fd});
+    $("#vr").innerHTML = r.kind === "frais shopify"
+      ? `<div class="alert info">Frais Shopify Payments importés : ${r.payouts} versement(s), frais réels ${eur(r.fees_cents)}, ajustements ${eur(-r.adjustments_cents)}. Ils remplacent l'estimation des frais de carte.</div>`
+      : r.kind === "rapport mensuel"
+      ? `<div class="alert info">Rapport mensuel importé : ${r.months} mois, total ${eur(r.total_cents)} (${r.added} nouveau(x), ${r.updated} mis à jour).</div>`
+      : `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant l'historique ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier.</div>`; load();
+  });
+  if ($("#vs")) $("#vs").onclick = guard(async () => { $("#vs").disabled = true; try {
+    const r = await api("/shopify/sync", {method: "POST"});
+    $("#vr").innerHTML = `<div class="alert info">${r.orders} commande(s) synchronisée(s), ${r.payouts ?? 0} versement(s), ${r.matched} rapproché(s).${r.payouts_error ? " Versements : " + esc(r.payouts_error) : ""}</div>`; load();
+  } finally { $("#vs").disabled = false; } });
+  load();
+}
+
+// ---------- Rapports ----------
+async function pRap(el) {
+  const y = new Date().getFullYear();
+  el.innerHTML = `<div class="card"><h2>Générer un bilan</h2><div class="row">
+    <select id="gk"><option value="mensuel">Mensuel</option><option value="annuel">Annuel</option></select>
+    <input type="month" id="gp" value="${MONTH}"><button class="pri" id="gg">Générer</button></div>
+    <p class="mut">Les bilans sont créés automatiquement le 1er de chaque mois (mois précédent) et le 1er janvier (année précédente).</p></div>
+    <div class="card"><h2>Bilans disponibles</h2><div id="rl"></div></div>`;
+  $("#gk").onchange = () => { $("#gp").type = $("#gk").value === "annuel" ? "number" : "month";
+    $("#gp").value = $("#gk").value === "annuel" ? y : MONTH; };
+  const load = guard(async () => {
+    const rows = await api("/reports");
+    $("#rl").innerHTML = rows.length ? `<table><tr><th>Période</th><th>Type</th><th>Créé le</th><th></th></tr>` + rows.map(r => `
+      <tr><td>${esc(r.period)}</td><td>${esc(r.kind)}</td><td>${esc(r.created_at.slice(0, 16))}</td>
+      <td><a href="/api/reports/${r.id}/download?inline=true" target="_blank">Voir</a> · <a href="/api/reports/${r.id}/download">Télécharger</a></td></tr>`).join("") + "</table>"
+      : '<p class="mut">Aucun bilan pour le moment.</p>';
+  });
+  $("#gg").onclick = guard(async () => { await api("/reports/generate", {method: "POST", json: {kind: $("#gk").value, period: String($("#gp").value)}}); toast("Bilan généré"); load(); });
+  load();
+}
+
+// ---------- Réglages ----------
+const LAB = {cotisation_rate: "Cotisations sociales (% du CA)", cfp_rate: "Formation professionnelle (%)", cci_rate: "Taxe chambre (%)",
+  liberatoire_enabled: "Versement libératoire (1 = oui, 0 = non)", liberatoire_rate: "Taux libératoire (%)", abattement: "Abattement BIC (%)",
+  plafond_ca: "Plafond CA micro-BIC (€)", seuil_tva: "Seuil franchise TVA (€)", seuil_tva_majore: "Seuil TVA majoré (€)",
+  count_shopify_adjustments: "Ajustements Shopify comptés en charge (1 = oui, 0 = non : déjà dans le CA)", card_fee_pct: "Frais de carte estimés (% du CA)", card_fee_fixed: "Frais de carte fixes (€ par commande)",
+  acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)"};
+async function pSet(el) {
+  const s = await api("/settings"), rules = await api("/rules");
+  el.innerHTML = `<div class="card"><h2>Taux et seuils</h2><p class="mut">À vérifier chaque année sur autoentrepreneur.urssaf.fr (valeurs par défaut : vente de marchandises).</p>
+    ${Object.entries(LAB).map(([k, t]) => `<label>${t}</label><input data-k="${k}" value="${esc(s[k])}">`).join("")}
+    <label>Fréquence de déclaration URSSAF</label><select data-k="urssaf_frequency"><option value="monthly" ${s.urssaf_frequency === "monthly" ? "selected" : ""}>Mensuelle</option><option value="quarterly" ${s.urssaf_frequency === "quarterly" ? "selected" : ""}>Trimestrielle</option></select>
+    <p><button class="pri" id="ss">Enregistrer</button></p></div>
+    <div class="card"><h2>Règles de classement automatique</h2>
+    <div class="row"><input id="rk" placeholder="Mot-clé du libellé"><input id="rc" placeholder="Catégorie">
+      <select id="rt"><option>depense</option><option>recette</option><option>payout</option><option>ignore</option></select><button class="pri" id="ra">Ajouter</button></div>
+    <div class="tw"><table>${rules.map(r => `<tr><td>${esc(r.keyword)}</td><td>${esc(r.category)}</td><td>${esc(r.kind)}</td><td><a href="#" data-r="${r.id}">Suppr.</a></td></tr>`).join("")}</table></div></div>
+    <div class="card"><h2>Compte</h2><p class="mut">Connecté : ${esc(ME.email)}. Shopify : ${ME.shopify_configured ? "configuré" : "non configuré"}. Gemini : ${ME.gemini_configured ? "configuré" : "non configuré"}.</p></div>`;
+  $("#ss").onclick = guard(async () => { const o = {}; el.querySelectorAll("[data-k]").forEach(i => o[i.dataset.k] = i.value);
+    await api("/settings", {method: "PUT", json: o}); toast("Réglages enregistrés"); });
+  $("#ra").onclick = guard(async () => { const r = await api("/rules", {method: "POST", json: {keyword: $("#rk").value, category: $("#rc").value, kind: $("#rt").value}});
+    toast(r.reclassified + " transaction(s) reclassée(s)"); pSet(el); });
+  el.querySelectorAll("[data-r]").forEach(a => a.onclick = guard(async e => { e.preventDefault(); await api("/rules/" + a.dataset.r, {method: "DELETE"}); pSet(el); }));
+}
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js");
+render();
+
+
+// ---------- Détail d'un mois ----------
+async function pMois(el) {
+  el.innerHTML = `<div class="card"><div class="row">${monthPicker("mm")}</div></div><div id="md">Chargement…</div>`;
+  const load = guard(async () => {
+    MONTH = $("#mm").value || MONTH;
+    const m = await api("/month?ym=" + MONTH);
+    const mxe = Math.max(1, ...m.expenses.map(e => e.cents));
+    $("#md").innerHTML = `<div class="grid">
+      <div class="card kpi"><div class="l">CA${m.ca_is_estimate ? " (estimé)" : ""}</div><div class="v">${eur(m.ca)}</div><div class="l">${m.shop_orders} commande(s) · remboursements ${eur(m.refunds)}</div></div>
+      <div class="card kpi"><div class="l">Charges d'exploitation</div><div class="v">${eur(m.operating_expenses)}</div></div>
+      <div class="card kpi"><div class="l">Cotisations + impôt</div><div class="v">${eur(m.prelevements_total)}</div><div class="l">URSSAF ${eur(m.urssaf_total)} · libératoire ${eur(m.liberatoire)}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice indicatif</div><div class="v ${m.indicative_result < 0 ? "neg" : "pos"}">${eur(m.indicative_result)}</div></div></div>
+    <div class="card"><h2>Ce qu'il y a à faire</h2>
+      <p>Déclaration URSSAF à faire avant le <b>${dfr(m.urssaf_due_date)}</b> : ${eur(m.prelevements_total)} — ${m.declared ? "✅ déclarée" : "⏳ pas encore déclarée"}
+      <a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a></p>
+      <p>${m.missing_receipts} dépense(s) sans justificatif · ${m.unclassified} opération(s) à classer · <a href="#tx">voir la banque</a></p>
+      <p>${m.report_id ? `<a class="btn pri" href="/api/reports/${m.report_id}/download?inline=true" target="_blank">Voir le bilan PDF</a> <a class="btn" href="/api/reports/${m.report_id}/download">Télécharger</a>` : `<button class="pri" id="mg">Générer le bilan PDF de ce mois</button>`}</p></div>
+    <div class="card"><h2>Dépenses par catégorie</h2>${m.expenses.length ? `<p class="mut" style="font-size:.85rem">Touche une catégorie pour voir chaque dépense.</p><table>${m.expenses.map(e => `<tr class="cat" data-c="${esc(e.category)}" style="cursor:pointer"><td>${esc(e.category)} ›</td><td class="n">${eur(e.cents)}</td>
+      <td style="width:35%"><div class="bar"><i style="width:${mxe ? Math.max(0, e.cents) / mxe * 100 : 0}%"></i></div></td></tr>`).join("")}</table>` : '<p class="mut">Aucune dépense ce mois-ci.</p>'}</div>`;
+    document.querySelectorAll("#md tr.cat").forEach(tr => tr.onclick = guard(async () => {
+      const d = await api("/month/category?ym=" + MONTH + "&category=" + encodeURIComponent(tr.dataset.c));
+      const o = document.createElement("div"); o.id = "modal";
+      o.innerHTML = `<div class="mbox"><button class="sec mclose">✕ Fermer</button><h2>${esc(d.category)} — ${MOIS[+MONTH.slice(5) - 1]} ${MONTH.slice(0, 4)}</h2>
+        ${d.rows.length ? `<div class="tw"><table><tr><th>Date</th><th>Libellé</th><th>Compte</th><th class="n">Montant</th></tr>${d.rows.map(r => `<tr><td>${dfr(r.date)}</td><td>${esc(r.label)}</td><td class="mut">${esc((r.account || "").split(" ")[0])}</td><td class="n">${eur(r.cents)}</td></tr>`).join("")}
+        <tr><th colspan="3">Total</th><th class="n">${eur(d.total)}</th></tr></table></div>` : '<p class="mut">Aucune opération détaillée (montant estimé par l\'application).</p>'}
+        <p class="mut" style="font-size:.85rem">Pour corriger une ligne, ouvre l'onglet <a href="#tx" id="gotx">Banque</a> et change sa catégorie ou son type.</p></div>`;
+      document.body.appendChild(o);
+      const close = () => o.remove();
+      o.querySelector(".mclose").onclick = close; o.onclick = e => { if (e.target === o) close(); };
+      o.querySelector("#gotx").onclick = close;
+    }));
+    const g = $("#mg"); if (g) g.onclick = guard(async () => { await api("/reports/generate", {method: "POST", json: {kind: "mensuel", period: MONTH}}); toast("Bilan généré"); load(); });
+  });
+  $("#mm").onchange = load; load();
+}
+
+// ---------- Suivi URSSAF ----------
+async function pUrssaf(el) {
+  const u = await api("/urssaf?year=" + YEAR), last = u.months[11];
+  const gap = last.due_cum - last.paid_cum;
+  el.innerHTML = `<div class="card"><div class="row"><b>Année</b>${yearPicker()}</div></div>
+  <div class="grid"><div class="card kpi"><div class="l">Dû sur l'année</div><div class="v">${eur(last.due_cum)}</div></div>
+    <div class="card kpi"><div class="l">Payé (vu en banque)</div><div class="v">${eur(last.paid_cum)}</div></div>
+    <div class="card kpi"><div class="l">Écart</div><div class="v ${gap > 0 ? "neg" : "pos"}">${eur(gap)}</div></div></div>
+  <div class="card"><p class="mut">« Dû » = cotisations, CFP, CCI et versement libératoire calculés sur le CA du mois. « Payé » = débits classés « Cotisations URSSAF » dans la banque (le paiement se fait le mois suivant). Si ton compte URSSAF indique un autre montant, saisis le montant réellement déclaré dans la colonne dédiée : il remplace mon calcul pour ce mois.</p>
+    <a class="btn pri" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">Ouvrir mon compte URSSAF ↗</a></div>
+  <div class="card"><h2>Mois par mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Dû</th><th>À faire avant</th><th>Montant réel déclaré (€)</th><th>Déclaré</th><th class="n">Payé ce mois</th><th class="n">Écart cumulé</th></tr>
+    ${u.months.map((r, i) => `<tr><td>${MOIS[i]}</td><td class="n">${eur(r.ca)}</td><td class="n">${eur(r.due)}</td><td>${dfr(r.due_date)}</td>
+      <td><input data-dm="${r.month}" value="${r.declared_cents == null ? "" : (r.declared_cents / 100).toFixed(2).replace(".", ",")}" placeholder="auto" size="8" inputmode="decimal"></td>
+      <td>${r.declared ? "✅" : r.due ? `<button class="sec" data-dk="declared:${r.month}">Marquer</button>` : "—"}</td><td class="n">${eur(r.paid)}</td>
+      <td class="n ${r.due_cum - r.paid_cum > 0 ? "neg" : "pos"}">${eur(r.due_cum - r.paid_cum)}</td></tr>`).join("")}</table></div></div>
+  <div class="card"><h2>Paiements URSSAF repérés</h2>${u.payments.length ? `<table>${u.payments.map(p => `<tr><td>${dfr(p.date)}</td><td>${esc(p.label)}</td><td class="mut">${esc((p.account || "").split(" ")[0])}</td><td class="n">${eur(-p.amount_cents)}</td></tr>`).join("")}</table>` : '<p class="mut">Aucun.</p>'}</div>`;
+  bindYear(el, pUrssaf);
+  el.querySelectorAll("[data-dm]").forEach(i => i.onchange = guard(async () => {
+    const v = i.value.trim().replace(",", ".");
+    await api("/urssaf/declared", {method: "PUT", json: {month: i.dataset.dm, euros: v === "" ? null : parseFloat(v)}}); toast("Enregistré"); pUrssaf(el); }));
+  el.querySelectorAll("[data-dk]").forEach(b => b.onclick = guard(async () => { await api("/declare", {method: "POST", json: {key: b.dataset.dk}}); pUrssaf(el); }));
+}
+
+
+// ---------- Trésorerie : budget par enveloppe ----------
+async function pTreso(el) {
+  const now = new Date(), cur = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  if (!el.dataset.m) el.dataset.m = cur;
+  const [t, dash] = await Promise.all([api("/treasury?ym=" + el.dataset.m), api("/dashboard")]);
+  const nx = await api("/treasury?ym=" + t.next_month);
+  const nmo = MOIS[+t.next_month.slice(5) - 1];
+  const nrows = nx.envelopes.filter(e => !["securite", "remuneration"].includes(e.key)).map(e => `<tr><td>${esc(e.label.split(" (")[0])}</td><td class="n">${eur(e.budget_cents)}</td>
+      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${e.remaining_cents < 0 ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td></tr>`).join("");
+  const cats = dash.categories, mo = +t.month.slice(5), yr = t.month.slice(0, 4);
+  const bm = MOIS[+t.base_month.slice(5) - 1];
+  const rows = t.envelopes.map(e => {
+    const over = e.remaining_cents < 0, pct = Math.min(100, e.used_pct);
+    const det = e.categories.map(c => `<tr class="sub" data-p="${e.key}" hidden><td style="padding-left:1.4rem" class="mut">${esc(c.category)}</td><td></td><td></td><td class="n mut">${eur(c.cents)}</td><td></td><td></td></tr>`).join("");
+    return `<tr class="env" data-k="${e.key}" style="cursor:pointer"><td><b>${esc(e.label)}</b>${e.categories.length ? " ›" : ""}</td><td class="n">${e.pct} %</td><td class="n">${eur(e.budget_cents)}</td>
+      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td>
+      ${t.cash ? `<td class="n"><b>${eur(e.available_cents)}</b></td>` : ""}
+      <td style="width:22%"><div class="bar"><i style="width:${pct}%;background:${over ? "#dc2626" : e.used_pct > 80 ? "#d97706" : "var(--p)"}"></i></div></td></tr>${det}`;
+  }).join("");
+  const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "vers " + MOIS[+u.debit_month.slice(5) - 1]}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
+      <td>${u.kind === "prevu" ? `<button class="sec" data-del="${u.id}">Retirer</button>` : u.kind === "urssaf" ? '<a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a>' : ""}</td></tr>`).join("");
+  el.innerHTML = `<div class="card"><div class="row"><input type="month" id="tm2" value="${t.month}" style="max-width:11rem">
+      <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque dépense compte dans le mois de son prélèvement.</span></div></div>
+    ${t.profit_final_month < 0 ? `<div class="card" style="border:2px solid #dc2626"><b class="neg">⚠ Attention : ${MOIS[mo - 1]} finit dans le rouge (${eur(t.profit_final_month)}) une fois tout prélevé. Ne passe pas de commande de plus.</b></div>` : t.profit_final_month < 5000 ? `<div class="card" style="border:2px solid #d97706"><b style="color:#b45309">Marge très faible : il ne te reste que ${eur(t.profit_final_month)} en ${MOIS[mo - 1]} une fois tout prélevé. Évite toute commande de plus.</b></div>` : ""}
+    <div class="grid">
+      <div class="card kpi"><div class="l">CA brut de ${MOIS[mo - 1]}</div><div class="v">${eur(t.ca_cur)}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice actuel de ${MOIS[mo - 1]}</div><div class="v ${t.profit_cash < 0 ? "neg" : "pos"}">${eur(t.profit_cash)}</div><div class="l">avec seulement ce qui est déjà prélevé</div></div>
+      <div class="card kpi"><div class="l">Bénéfice final de ${MOIS[mo - 1]}</div><div class="v ${t.profit_final_month < 0 ? "neg" : "pos"}">${eur(t.profit_final_month)}</div><div class="l">une fois tout ce qui sera prélevé en ${MOIS[mo - 1]} retiré (${eur(t.upcoming_this_cents)} encore à prélever)</div></div>
+      <div class="card kpi"><div class="l">Déjà engagé pour ${MOIS[+t.next_month.slice(5) - 1]}</div><div class="v" style="color:#b45309">${eur(-t.profit_next_start || 0)}</div><div class="l">commandes de ${MOIS[mo - 1]} prélevées en ${MOIS[+t.next_month.slice(5) - 1]} : à couvrir par les ventes de ${MOIS[+t.next_month.slice(5) - 1]}, pas une perte${t.upcoming_later_cents ? ` · ${eur(t.upcoming_later_cents)} plus tard` : ""}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice général ${t.general_year} une fois tout payé</div><div class="v ${t.profit_general < 0 ? "neg" : "pos"}">${eur(t.profit_general)}</div><div class="l">résultat de l'année ${eur(t.profit_year)} − ${eur(t.engaged_all_cents)} déjà engagés et pas encore prélevés. Ne dépend pas du mois affiché.</div></div>
+      <div class="card kpi"><div class="l">Encore à payer</div><div class="v">${eur(t.upcoming_total)}</div><div class="l">${t.upcoming.length} prélèvement(s) à venir</div></div></div>
+    <div class="card"><h2>Argent disponible sur mon compte</h2>
+      <div class="row" style="flex-wrap:wrap"><label style="margin:0">Solde actuel de mes comptes (€)<br><input id="cb" inputmode="decimal" size="9" value="${t.cash ? t.cash.balance_cents / 100 : ""}"></label>
+        <button class="pri" id="cbs">Enregistrer</button></div>
+      ${t.cash ? `<p class="mut" style="font-size:.9rem">Saisi le ${t.cash.date ? dfr(t.cash.date) : "?"}. ${eur(t.cash.balance_cents)} − ${eur(t.cash.owed_cents)} d'URSSAF/cotisations à garder − ${eur(t.cash.engaged_cents)} de commandes déjà engagées =
+        <b class="${t.cash.free_cents < 0 ? "neg" : "pos"}">${eur(t.cash.free_cents)} réellement libres</b>${t.cash.free_cents < 0 ? " (tu es à découvert une fois tout payé)" : ""}.
+        La colonne « Dispo sur le compte » du tableau ci-dessous répartit cet argent entre les enveloppes, sans dépasser le budget restant de chacune.${t.cash.unassigned_cents ? ` ${eur(t.cash.unassigned_cents)} ne sont affectés à aucune enveloppe.` : ""}</p>`
+        : '<p class="mut" style="font-size:.9rem">Entre le solde de tes comptes (Banque Populaire + Fortuneo + Amex) pour voir combien tu peux dépenser dans chaque enveloppe : stock, pub, rémunération…</p>'}</div>
+    <div class="card"><h2>Budget de ${nmo} (déjà engagé)</h2><div class="tw"><table>
+      <tr><th>Enveloppe</th><th class="n">Budget</th><th class="n">Déjà engagé</th><th class="n">Il reste</th></tr>${nrows}</table></div>
+      <p class="mut" style="font-size:.85rem">Les commandes que tu passes maintenant et qui seront prélevées en ${nmo} comptent ici. Budget = pourcentage du CA de ${MOIS[mo - 1]} (${eur(nx.base_ca)} pour l'instant).</p></div>
+    <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
+      <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th>${t.cash ? '<th class="n">Dispo sur le compte</th>' : ""}<th></th></tr>
+      <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td>${t.cash ? "<td></td>" : ""}<td></td></tr>
+      ${rows}
+      <tr><th colspan="3">Bénéfice actuel (déjà prélevé)</th><th class="n" colspan="3">${eur(t.profit_cash)}</th></tr>
+      <tr><th colspan="3">Bénéfice final du mois (prélevé en ${MOIS[mo - 1]})</th><th class="n" colspan="3">${eur(t.profit_final_month)} <span class="mut">(cotisations dues ${eur(t.levies_cur)} comprises)</span></th></tr>
+      <tr><th colspan="3">Déjà engagé pour le mois suivant</th><th class="n" colspan="3">${eur(-t.profit_next_start || 0)}</th></tr></table></div>
+      <p class="mut" style="font-size:.85rem">Touche une enveloppe pour voir ses catégories. Rouge = budget dépassé.</p>
+      <details><summary>Modifier les pourcentages (total ${t.pct_total} %)</summary><div class="row" style="flex-wrap:wrap">
+        ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br>${`<input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %`}</label>`).join("")}
+        <button class="pri" id="bs">Enregistrer</button></div></details></div>
+    <div class="card"><h2>À venir</h2>${up ? `<div class="tw"><table><tr><th>Libellé</th><th>Prélèvement prévu</th><th>Catégorie</th><th class="n">Montant</th><th></th></tr>${up}</table></div>` : '<p class="mut">Rien à venir.</p>'}
+      <h3>Ajouter une commande payée plus tard</h3><div class="row" style="flex-wrap:wrap">
+        <input id="pl" placeholder="Ex. Commande Denerle" style="flex:1;min-width:10rem"><input id="pa" placeholder="Montant €" size="8" inputmode="decimal">
+        <label style="margin:0">Commande<input type="date" id="po" value="${now.toISOString().slice(0, 10)}"></label>
+        <label style="margin:0">Prélevée le<input type="date" id="pd"></label>
+        <select id="pc">${cats.map(c => `<option ${c === "Achats de marchandises" ? "selected" : ""}>${esc(c)}</option>`).join("")}</select>
+        <button class="pri" id="pb">Ajouter</button></div>
+      <p class="mut" style="font-size:.85rem">Elle disparaît toute seule de cette liste quand le prélèvement de même montant apparaît dans ta banque. Les PDF de commande déposés dans Justificatifs et pas encore prélevés y figurent aussi.</p></div>`;
+  $("#tm2").onchange = () => { el.dataset.m = $("#tm2").value || cur; pTreso(el); };
+  el.querySelectorAll("tr.env").forEach(tr => tr.onclick = () => el.querySelectorAll(`tr.sub[data-p="${tr.dataset.k}"]`).forEach(r => r.hidden = !r.hidden));
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = guard(async () => { await api("/planned/" + b.dataset.del, {method: "DELETE"}); pTreso(el); }));
+  $("#pb").onclick = guard(async () => {
+    const euros = parseFloat($("#pa").value.replace(",", "."));
+    await api("/planned", {method: "POST", json: {label: $("#pl").value, euros, order_date: $("#po").value, debit_date: $("#pd").value || null, category: $("#pc").value}});
+    toast("Ajouté"); pTreso(el); });
+  $("#cbs").onclick = guard(async () => {
+    await api("/settings", {method: "PUT", json: {cash_balance: $("#cb").value.trim(), cash_balance_date: now.toISOString().slice(0, 10)}});
+    toast("Solde enregistré"); pTreso(el); });
+  $("#bs").onclick = guard(async () => {
+    const body = {}; el.querySelectorAll("[data-b]").forEach(i => body[i.dataset.b] = i.value);
+    await api("/settings", {method: "PUT", json: body}); toast("Enregistré"); pTreso(el); });
+}

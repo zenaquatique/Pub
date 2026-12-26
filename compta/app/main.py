@@ -1,0 +1,536 @@
+"""API FastAPI + interface web (PWA) servie en statique."""
+import os
+from contextlib import asynccontextmanager
+from datetime import date, timedelta
+
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Response, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+from starlette.middleware.base import BaseHTTPMiddleware
+
+from . import treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
+
+STATIC = config.BASE_DIR / "app" / "static"
+MAX_BANK = 10 * 1024 * 1024
+MAX_PDF = 20 * 1024 * 1024
+KINDS = {"recette", "depense", "payout", "ignore", "settlement"}
+
+
+@asynccontextmanager
+async def lifespan(app):
+    db.init()
+    sch = jobs.start() if os.environ.get("NO_SCHEDULER") != "1" else None
+    yield
+    if sch:
+        sch.shutdown(wait=False)
+
+
+class Headers(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        resp = await call_next(request)
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["X-Frame-Options"] = "DENY"
+        resp.headers["Referrer-Policy"] = "no-referrer"
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+            "object-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'")
+        if request.url.path.startswith("/api/"):
+            resp.headers["Cache-Control"] = "no-store"
+        else:  # pages et scripts : toujours revalider, pour que la web app installée reçoive chaque mise à jour
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app = FastAPI(title="Compta ZenAquatique", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(Headers)
+Auth = Depends(security.current_user)
+
+
+def D(row):
+    return dict(row) if row else None
+
+
+# ---------- Auth ----------
+class LoginIn(BaseModel):
+    email: str
+    password: str
+    code: str
+
+
+@app.post("/api/login")
+def login(body: LoginIn, response: Response):
+    token = security.login(body.email, body.password, body.code)
+    response.set_cookie(security.COOKIE, token, max_age=security.SESSION_TTL, httponly=True,
+                        secure=config.COOKIE_SECURE, samesite="strict")
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie(security.COOKIE)
+    return {"ok": True}
+
+
+@app.get("/api/me")
+def me(uid: int = Auth):
+    with db.db() as con:
+        u = con.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()
+    return {"email": u["email"], "company": config.COMPANY_NAME,
+            "shopify_configured": shopify.configured(),
+            "gemini_configured": bool(config.GEMINI_API_KEY)}
+
+
+# ---------- Tableau de bord ----------
+@app.get("/api/dashboard")
+def dashboard(year: int | None = None, uid: int = Auth):
+    t = date.today()
+    year = year or t.year
+    with db.db() as con:
+        return {"month": fiscal.month_summary(con, t.year, t.month),
+                "year": fiscal.year_summary(con, year), "year_num": year,
+                "alerts": fiscal.alerts(con, t),
+                "today": t.isoformat(),
+                "categories": receipts.CATEGORIES}
+
+
+@app.get("/api/month")
+def month_detail(ym: str, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}", ym):
+        raise HTTPException(400, "Mois invalide")
+    y, m = int(ym[:4]), int(ym[5:])
+    a, b = fiscal.month_range(y, m)
+    with db.db() as con:
+        s = fiscal.month_summary(con, y, m)
+        s["missing_receipts"] = len(fiscal.missing_receipts(con, a, b))
+        s["urssaf_due_date"] = fiscal.urssaf_due_date(y, m, fiscal.get_settings(con)["urssaf_frequency"]).isoformat()
+        s["declared"] = bool(con.execute("SELECT 1 FROM settings WHERE key=?", (f"declared:{ym}",)).fetchone())
+        s["report_id"] = (con.execute("SELECT id FROM reports WHERE kind='mensuel' AND period=? ORDER BY id DESC", (ym,)).fetchone() or [None])[0]
+        return s
+
+
+@app.get("/api/month/category")
+def month_category(ym: str, category: str, uid: int = Auth):
+    """Détail d'une catégorie de dépenses d'un mois : chaque dépense individuelle."""
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}", ym):
+        raise HTTPException(400, "Mois invalide")
+    a, b = fiscal.month_range(int(ym[:4]), int(ym[5:]))
+    a, b = a.isoformat(), b.isoformat()
+    with db.db() as con:
+        rows = [dict(r) for r in con.execute(
+            "SELECT id,date,label,account,kind,-amount_cents AS cents FROM transactions WHERE category=? AND date>=? AND date<? "
+            "AND (kind='depense' OR (kind='settlement' AND amount_cents<0)) ORDER BY ABS(amount_cents) DESC", (category, a, b))]
+        if category in ("Frais de paiement Shopify", "Litiges et ajustements Shopify"):
+            col, lab = (("fees_cents", "Frais Shopify Payments - versement du ") if category.startswith("Frais")
+                        else ("-adjustments_cents", "Ajustement / litige Shopify - versement du "))
+            for r in con.execute(f"SELECT date,{col} AS c FROM shopify_fees WHERE date>=? AND date<? AND {col}<>0 ORDER BY date", (a, b)):
+                rows.append({"id": None, "date": r["date"], "label": lab + r["date"], "account": "Shopify Payments", "kind": "shopify", "cents": r["c"]})
+        return {"category": category, "rows": rows, "total": sum(r["cents"] for r in rows)}
+
+
+class DeclaredAmount(BaseModel):
+    month: str
+    euros: float | None = None   # None = effacer (retour au calcul)
+
+
+@app.put("/api/urssaf/declared")
+def urssaf_declared(body: DeclaredAmount, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}", body.month):
+        raise HTTPException(400, "Mois invalide")
+    with db.db() as con:
+        if body.euros is None:
+            con.execute("DELETE FROM urssaf_declared WHERE month=?", (body.month,))
+        else:
+            con.execute("INSERT OR REPLACE INTO urssaf_declared(month,total_cents) VALUES(?,?)", (body.month, round(body.euros * 100)))
+    return {"ok": True}
+
+
+@app.get("/api/treasury")
+def treasury_view(ym: str | None = None, uid: int = Auth):
+    import re
+    t = date.today()
+    ym = ym or f"{t.year}-{t.month:02d}"
+    if not re.fullmatch(r"\d{4}-\d{2}", ym):
+        raise HTTPException(400, "Mois invalide")
+    with db.db() as con:
+        return treasury.month_budget(con, int(ym[:4]), int(ym[5:]), t)
+
+
+class Planned(BaseModel):
+    label: str
+    euros: float
+    order_date: str
+    debit_date: str | None = None
+    category: str = "Achats de marchandises"
+
+
+@app.post("/api/planned")
+def planned_add(body: Planned, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", body.order_date) or body.euros <= 0 or not body.label.strip():
+        raise HTTPException(400, "Libellé, montant positif et date (AAAA-MM-JJ) requis")
+    with db.db() as con:
+        con.execute("INSERT INTO planned_expenses(label,amount_cents,order_date,debit_date,category) VALUES(?,?,?,?,?)",
+                    (body.label.strip()[:120], round(body.euros * 100), body.order_date, body.debit_date or None, body.category))
+    return {"ok": True}
+
+
+@app.delete("/api/planned/{pid}")
+def planned_delete(pid: int, uid: int = Auth):
+    with db.db() as con:
+        con.execute("DELETE FROM planned_expenses WHERE id=?", (pid,))
+    return {"ok": True}
+
+
+@app.get("/api/urssaf")
+def urssaf_status(year: int | None = None, uid: int = Auth):
+    with db.db() as con:
+        return fiscal.urssaf_tracking(con, year or date.today().year)
+
+
+class Declare(BaseModel):
+    key: str
+    done: bool = True
+
+
+@app.post("/api/declare")
+def declare(body: Declare, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"declared:\d{4}-\d{2}", body.key):
+        raise HTTPException(400, "Clé invalide")
+    with db.db() as con:
+        if body.done:
+            con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (body.key, "1"))
+        else:
+            con.execute("DELETE FROM settings WHERE key=?", (body.key,))
+    return {"ok": True}
+
+
+# ---------- Transactions ----------
+@app.get("/api/transactions")
+def transactions(month: str | None = None, q: str = "", only_unclassified: bool = False,
+                 uid: int = Auth):
+    sql, args = ("SELECT t.*, (SELECT COUNT(*) FROM receipts r WHERE r.tx_id=t.id) AS receipts "
+                 "FROM transactions t WHERE 1=1"), []
+    if month:
+        y, m = int(month[:4]), int(month[5:7])
+        s, e = fiscal.month_range(y, m)
+        sql += " AND t.date>=? AND t.date<?"
+        args += [s.isoformat(), e.isoformat()]
+    if q:
+        sql += " AND (t.label LIKE ? OR t.category LIKE ?)"
+        args += [f"%{q}%", f"%{q}%"]
+    if only_unclassified:
+        sql += " AND t.category='A classer'"
+    with db.db() as con:
+        rows = con.execute(sql + " ORDER BY t.date DESC, t.id DESC LIMIT 1000", args).fetchall()
+    return [dict(r) for r in rows]
+
+
+class TxPatch(BaseModel):
+    category: str | None = None
+    kind: str | None = None
+    note: str | None = None
+    learn: bool = False  # créer une règle à partir du libellé
+
+
+@app.patch("/api/transactions/{tid}")
+def patch_tx(tid: int, body: TxPatch, uid: int = Auth):
+    if body.kind and body.kind not in KINDS:
+        raise HTTPException(400, "Type invalide")
+    with db.db() as con:
+        t = con.execute("SELECT * FROM transactions WHERE id=?", (tid,)).fetchone()
+        if not t:
+            raise HTTPException(404)
+        cat = body.category if body.category is not None else t["category"]
+        kind = body.kind or t["kind"]
+        note = body.note if body.note is not None else t["note"]
+        con.execute("UPDATE transactions SET category=?,kind=?,note=? WHERE id=?", (cat[:60], kind, note[:300], tid))
+        if body.learn and cat != "A classer":
+            kw = " ".join(t["label"].upper().split()[:2])
+            if len(kw) >= 4:
+                con.execute("INSERT INTO category_rules(keyword,category,kind) VALUES(?,?,?)", (kw, cat[:60], kind))
+                bank.reapply_rules(con)
+    return {"ok": True}
+
+
+@app.post("/api/bank/import")
+async def bank_import(file: UploadFile = File(...), account: str = Form("Banque Populaire"), uid: int = Auth):
+    raw = await file.read(MAX_BANK + 1)
+    if len(raw) > MAX_BANK:
+        raise HTTPException(413, "Fichier trop volumineux (10 Mo max).")
+    try:
+        rows, amex = bank.parse_statement(file.filename or "", raw)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if not rows:
+        raise HTTPException(422, "Aucune transaction trouvée dans ce fichier.")
+    if amex:
+        account = "American Express"  # détecté automatiquement
+    with db.db() as con:
+        if amex:
+            bank.save_amex_statement(con, amex)
+        res = bank.import_rows(con, rows, account.strip()[:40] or "Banque Populaire")
+        res["amex_settlements_covered"] = bank.cover_amex_settlements(con)
+        res["internal_transfers_matched"] = bank.match_internal_transfers(con)
+        res["account"] = account
+        res["payouts_matched"] = shopify.match_payouts(con)["matched"]
+        res["receipts_matched"] = receipts.match_all(con)
+    res["rows_in_file"] = len(rows)
+    return res
+
+
+@app.get("/api/rules")
+def rules(uid: int = Auth):
+    with db.db() as con:
+        return [dict(r) for r in con.execute("SELECT * FROM category_rules ORDER BY category, keyword")]
+
+
+class RuleIn(BaseModel):
+    keyword: str
+    category: str
+    kind: str = "depense"
+
+
+@app.post("/api/rules")
+def add_rule(body: RuleIn, uid: int = Auth):
+    if body.kind not in KINDS or len(body.keyword.strip()) < 3:
+        raise HTTPException(400, "Règle invalide (mot-clé de 3 caractères minimum).")
+    with db.db() as con:
+        con.execute("INSERT INTO category_rules(keyword,category,kind) VALUES(?,?,?)",
+                    (body.keyword.strip(), body.category.strip()[:60], body.kind))
+        n = bank.reapply_rules(con)
+    return {"reclassified": n}
+
+
+@app.delete("/api/rules/{rid}")
+def del_rule(rid: int, uid: int = Auth):
+    with db.db() as con:
+        con.execute("DELETE FROM category_rules WHERE id=?", (rid,))
+    return {"ok": True}
+
+
+# ---------- Justificatifs ----------
+@app.get("/api/receipts")
+def list_receipts(uid: int = Auth):
+    with db.db() as con:
+        rows = con.execute(
+            "SELECT r.id,r.filename,r.uploaded_at,r.supplier,r.doc_date,r.amount_cents,r.category,r.parsed_by,r.tx_id,"
+            "t.label AS tx_label, t.date AS tx_date FROM receipts r LEFT JOIN transactions t ON t.id=r.tx_id "
+            "ORDER BY r.id DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.post("/api/receipts")
+async def upload_receipts(files: list[UploadFile] = File(...), uid: int = Auth):
+    out = []
+    for f in files:
+        raw = await f.read(MAX_PDF + 1)
+        if len(raw) > MAX_PDF:
+            out.append({"filename": f.filename, "error": "Fichier trop volumineux (20 Mo max)."})
+            continue
+        try:
+            with db.db() as con:
+                out.append(receipts.store(con, f.filename or "justificatif.pdf", raw))
+        except ValueError as e:
+            out.append({"filename": f.filename, "error": str(e)})
+    return out
+
+
+class ReceiptPatch(BaseModel):
+    supplier: str | None = None
+    doc_date: str | None = None
+    amount_cents: int | None = None
+    category: str | None = None
+    tx_id: int | None = None
+    unlink: bool = False
+
+
+@app.patch("/api/receipts/{rid}")
+def patch_receipt(rid: int, body: ReceiptPatch, uid: int = Auth):
+    with db.db() as con:
+        r = con.execute("SELECT * FROM receipts WHERE id=?", (rid,)).fetchone()
+        if not r:
+            raise HTTPException(404)
+        if body.doc_date:
+            try:
+                date.fromisoformat(body.doc_date)
+            except ValueError:
+                raise HTTPException(400, "Date invalide (AAAA-MM-JJ).")
+        con.execute("UPDATE receipts SET supplier=?,doc_date=?,amount_cents=?,category=? WHERE id=?",
+                    ((body.supplier if body.supplier is not None else r["supplier"])[:80],
+                     body.doc_date or r["doc_date"],
+                     body.amount_cents if body.amount_cents is not None else r["amount_cents"],
+                     (body.category if body.category is not None else r["category"])[:60], rid))
+        if body.unlink:
+            con.execute("UPDATE receipts SET tx_id=NULL WHERE id=?", (rid,))
+        elif body.tx_id:
+            if not con.execute("SELECT 1 FROM transactions WHERE id=?", (body.tx_id,)).fetchone():
+                raise HTTPException(404, "Transaction introuvable")
+            con.execute("UPDATE receipts SET tx_id=? WHERE id=?", (body.tx_id, rid))
+        else:
+            receipts.match_receipt(con, rid)
+    return {"ok": True}
+
+
+@app.get("/api/receipts/{rid}/file")
+def receipt_file(rid: int, uid: int = Auth):
+    with db.db() as con:
+        r = con.execute("SELECT * FROM receipts WHERE id=?", (rid,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    return FileResponse(r["stored_path"], media_type="application/pdf", filename=r["filename"],
+                        content_disposition_type="inline")
+
+
+@app.delete("/api/receipts/{rid}")
+def del_receipt(rid: int, uid: int = Auth):
+    with db.db() as con:
+        r = con.execute("SELECT stored_path FROM receipts WHERE id=?", (rid,)).fetchone()
+        if r:
+            con.execute("DELETE FROM receipts WHERE id=?", (rid,))
+            try:
+                os.remove(r["stored_path"])
+            except OSError:
+                pass
+    return {"ok": True}
+
+
+@app.get("/api/missing-receipts")
+def missing(uid: int = Auth):
+    with db.db() as con:
+        return fiscal.missing_receipts(con, date.fromisoformat(config.HISTORY_START),
+                                       date.today() + timedelta(days=1))
+
+
+# ---------- Shopify ----------
+@app.get("/api/orders")
+def orders(month: str | None = None, uid: int = Auth):
+    sql, args = "SELECT * FROM orders WHERE 1=1", []
+    if month:
+        s, e = fiscal.month_range(int(month[:4]), int(month[5:7]))
+        sql += " AND paid_date>=? AND paid_date<?"
+        args += [s.isoformat(), e.isoformat()]
+    with db.db() as con:
+        rows = con.execute(sql + " ORDER BY paid_date DESC, id DESC LIMIT 1000", args).fetchall()
+        pay = [dict(p) for p in con.execute("SELECT * FROM payouts ORDER BY date DESC LIMIT 100")]
+    return {"orders": [dict(r) for r in rows], "payouts": pay}
+
+
+@app.post("/api/shopify/import-csv")
+async def shopify_import_csv(file: UploadFile = File(...), uid: int = Auth):
+    raw = await file.read(MAX_BANK + 1)
+    if len(raw) > MAX_BANK:
+        raise HTTPException(413, "Fichier trop volumineux (10 Mo max).")
+    text = bank.decode(raw)
+    try:
+        if shopify_csv.is_monthly_report(text):   # rapport Analyses « Ventes totales au fil du temps »
+            months = shopify_csv.parse_monthly_report(text)
+            with db.db() as con:
+                return shopify_csv.import_monthly_report(con, months)
+        if shopify_csv.is_payouts_export(text):   # export Finances > Versements (frais réels Shopify Payments)
+            payouts = shopify_csv.parse_payouts(text)
+            with db.db() as con:
+                return shopify_csv.import_payouts(con, payouts)
+        orders_ = shopify_csv.parse_orders(text)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    with db.db() as con:
+        return {"kind": "commandes", **shopify_csv.import_orders(con, orders_)}
+
+
+@app.post("/api/shopify/sync")
+def shopify_sync(uid: int = Auth):
+    try:
+        with db.db() as con:
+            res = shopify.sync_all(con)
+            res["receipts_matched"] = receipts.match_all(con)
+        return res
+    except shopify.ShopifyError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Erreur Shopify : {e}")
+
+
+# ---------- Rapports ----------
+@app.get("/api/reports")
+def list_reports(uid: int = Auth):
+    with db.db() as con:
+        return [dict(r) for r in con.execute(
+            "SELECT id,kind,period,created_at FROM reports ORDER BY period DESC, kind")]
+
+
+class GenIn(BaseModel):
+    kind: str  # mensuel | annuel
+    period: str  # AAAA-MM ou AAAA
+
+
+@app.post("/api/reports/generate")
+def gen_report(body: GenIn, uid: int = Auth):
+    try:
+        with db.db() as con:
+            if body.kind == "mensuel":
+                reports.monthly(con, int(body.period[:4]), int(body.period[5:7]))
+            elif body.kind == "annuel":
+                reports.annual(con, int(body.period[:4]))
+            else:
+                raise HTTPException(400, "Type inconnu")
+    except (ValueError, IndexError):
+        raise HTTPException(400, "Période invalide")
+    return {"ok": True}
+
+
+@app.get("/api/reports/{rid}/download")
+def download_report(rid: int, inline: bool = False, uid: int = Auth):
+    with db.db() as con:
+        r = con.execute("SELECT * FROM reports WHERE id=?", (rid,)).fetchone()
+    if not r:
+        raise HTTPException(404)
+    return FileResponse(r["path"], media_type="application/pdf",
+                        filename=os.path.basename(r["path"]),
+                        content_disposition_type="inline" if inline else "attachment")
+
+
+# ---------- Réglages ----------
+@app.get("/api/settings")
+def get_settings(uid: int = Auth):
+    with db.db() as con:
+        s = fiscal.get_settings(con)
+    return {k: s[k] for k in fiscal.DEFAULTS}
+
+
+@app.put("/api/settings")
+def put_settings(body: dict, uid: int = Auth):
+    with db.db() as con:
+        for k, v in body.items():
+            if k not in fiscal.DEFAULTS:
+                raise HTTPException(400, f"Réglage inconnu : {k}")
+            v = str(v).replace(",", ".")
+            if k == "acre_end":
+                import re as _re
+                if v != "" and not _re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+                    raise HTTPException(400, "Date ACRE : AAAA-MM-JJ (ou vide)")
+            elif k == "cash_balance_date":
+                pass
+            elif k == "cash_balance":
+                try:
+                    if v != "":
+                        float(v)
+                except ValueError:
+                    raise HTTPException(400, "Solde : un montant en euros")
+            elif k == "urssaf_frequency":
+                if v not in ("monthly", "quarterly"):
+                    raise HTTPException(400, "Fréquence invalide")
+            else:
+                try:
+                    float(v)
+                except ValueError:
+                    raise HTTPException(400, f"Valeur numérique attendue pour {k}")
+            con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", (k, v))
+    return {"ok": True}
+
+
+app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

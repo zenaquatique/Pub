@@ -33,6 +33,16 @@ This repository is Owen's Obsidian vault (business notes for ZenAquatique) plus 
   repo's CI (there isn't one). VAPID keys for Web Push: the public one lives
   in `docs/js/config.js` (safe, public by design); the private one is a
   Supabase Edge Function secret only — never commit it to this repo.
+- `compta/` — **Compta ZenAquatique**, système de comptabilité automatique
+  micro-entreprise (vente de marchandises, franchise de TVA, versement
+  libératoire, URSSAF mensuelle). Python/FastAPI + SQLite + PWA vanilla,
+  hébergé sur le serveur Contabo d'Owen via Docker Compose + Caddy (HTTPS).
+  Import mensuel du CSV Banque Populaire, sync Shopify (API Admin), justificatifs
+  PDF lus par Gemini, bilans PDF auto le 1er du mois / 1er janvier, auth
+  email + mot de passe + 2FA. Montants en centimes. Taux/seuils = réglages
+  (à revérifier chaque année). Tests : `cd compta && python -m pytest`.
+  Voir `compta/README.md` et `compta/DEPLOY.md`. Ne jamais commiter `.env`
+  (jeton Shopify, clé Gemini).
 - Everything else (`Contexte/`, `Projets/`, `Calendrier Publication/`, `Mémoire Agent/`, `Scripts/`, `Analyse Marché/`, `Références/`) is Markdown notes, not code.
 
 Update this file as the project grows to document build commands, test runners, and architecture decisions.

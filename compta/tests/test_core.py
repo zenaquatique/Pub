@@ -1,0 +1,541 @@
+import io
+from datetime import date
+
+import pyotp
+import pytest
+from fastapi.testclient import TestClient
+from reportlab.pdfgen import canvas
+
+from app import bank, db, fiscal, main, receipts, reports, security, shopify, shopify_csv
+
+BP_CSV = """Compte;12345
+Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informations complementaires;Type operation;Categorie;Sous categorie;Debit;Credit;Date operation;Date de valeur;Pointage operation
+05/01/2026;VIR SHOPIFY;VIR SHOPIFY PAYMENTS PAYOUT;REF1;;Virement;;;;1 234,56;05/01/2026;05/01/2026;0
+07/01/2026;CB OVH;CB OVH SAS FACTURE;REF2;;Carte;;;-24,00;;07/01/2026;07/01/2026;0
+08/01/2026;CB INCONNU;CB MACHIN TRUC;REF3;;Carte;;;13,50;;08/01/2026;08/01/2026;0
+08/01/2026;CB INCONNU;CB MACHIN TRUC;REF3;;Carte;;;13,50;;08/01/2026;08/01/2026;0
+"""
+
+
+@pytest.fixture()
+def con():
+    db.init()
+    with db.db() as c:
+        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared", "planned_expenses"):
+            c.execute(f"DELETE FROM {t}")
+        c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
+                      [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0"), ("urssaf_rounding", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
+        yield c
+
+
+def test_parse_bp_csv():
+    rows = bank.parse_csv(BP_CSV)
+    assert len(rows) == 4
+    assert rows[0]["amount_cents"] == 123456 and rows[0]["date"] == "2026-01-05"
+    assert rows[1]["amount_cents"] == -2400 and rows[2]["amount_cents"] == -1350
+
+
+def test_import_dedupe_and_categorize(con):
+    rows = bank.parse_csv(BP_CSV)
+    r = bank.import_rows(con, rows)
+    assert r["added"] == 4  # deux lignes identiques le même jour = deux opérations réelles
+    assert bank.import_rows(con, rows)["added"] == 0  # réimport = aucun doublon
+    kinds = {t["label"][:12]: (t["category"], t["kind"]) for t in con.execute("SELECT * FROM transactions")}
+    assert kinds["VIR SHOPIFY "] == ("Versement Shopify", "payout")
+    assert any(v == ("Logiciels et abonnements", "depense") for v in kinds.values())
+
+
+def test_history_start_filter(con):
+    r = bank.import_rows(con, [{"date": "2025-12-31", "label": "X", "amount_cents": -100}])
+    assert r["before_history_start"] == 1
+
+
+def test_ofx():
+    ofx = "<OFX><STMTTRN><TRNAMT>-12.50<DTPOSTED>20260110<NAME>CB TEST<MEMO>abc</STMTTRN></OFX>"
+    assert bank.parse_ofx(ofx) == [{"date": "2026-01-10", "label": "CB TEST abc", "amount_cents": -1250}]
+
+
+def _order(i, price, paid, refunds=()):
+    return {"id": i, "name": f"#{i}", "total_price": price, "financial_status": "paid",
+            "created_at": paid + "T10:00:00+01:00", "processed_at": paid + "T10:00:00+01:00",
+            "transactions": [{"kind": "sale", "status": "success", "processed_at": paid + "T10:00:00+01:00"}],
+            "refunds": list(refunds), "customer": {"first_name": "A", "last_name": "B"}}
+
+
+def test_revenue_and_levies(con):
+    shopify.store_order(con, _order(1, "100.00", "2026-01-10"))
+    shopify.store_order(con, _order(2, "50.00", "2026-01-20", [
+        {"id": 9, "created_at": "2026-02-02T09:00:00+01:00",
+         "transactions": [{"kind": "refund", "status": "success", "amount": "20.00"}]}]))
+    shopify.store_order(con, {**_order(3, "10.00", "2026-01-21"), "financial_status": "pending"})
+    jan = fiscal.month_summary(con, 2026, 1)
+    assert jan["ca"] == 15000 and jan["shop_orders"] == 2
+    assert jan["cotisations"] == 1845  # 12,3 % de 150 €
+    assert jan["liberatoire"] == 150
+    assert fiscal.month_summary(con, 2026, 2)["ca"] == -2000  # remboursement imputé à son mois
+
+
+def test_payout_not_double_counted_and_matched(con):
+    bank.import_rows(con, bank.parse_csv(BP_CSV))
+    con.execute("INSERT INTO payouts(id,date,amount_cents,status) VALUES('p1','2026-01-03',123456,'paid')")
+    res = shopify.match_payouts(con)
+    assert res["matched"] == 1 and res["payouts_unmatched"] == 0
+    assert fiscal.month_summary(con, 2026, 1)["other_income"] == 0
+
+
+def _pdf(text):
+    b = io.BytesIO()
+    c = canvas.Canvas(b)
+    for i, line in enumerate(text.split("\n")):
+        c.drawString(50, 780 - 16 * i, line)
+    c.save()
+    return b.getvalue()
+
+
+def test_receipt_heuristic_and_match(con):
+    bank.import_rows(con, bank.parse_csv(BP_CSV))
+    raw = _pdf("OVH SAS\nFacture du 07/01/2026\nTotal TTC 24,00 EUR")
+    r = receipts.store(con, "ovh.pdf", raw)
+    assert r["amount_cents"] == 2400 and r["doc_date"] == "2026-01-07" and r["tx_id"]
+    with pytest.raises(ValueError):
+        receipts.store(con, "ovh.pdf", raw)  # doublon
+    with pytest.raises(ValueError):
+        receipts.store(con, "x.pdf", b"not a pdf")
+    miss = fiscal.missing_receipts(con, date(2026, 1, 1), date(2026, 2, 1))
+    assert all(m["label"] != "CB OVH CB OVH SAS FACTURE" for m in miss)
+
+
+def test_reports_generated(con):
+    shopify.store_order(con, _order(1, "100.00", "2026-01-10"))
+    p = reports.monthly(con, 2026, 1)
+    assert p.read_bytes().startswith(b"%PDF")
+    assert reports.annual(con, 2026).exists()
+
+
+def test_due_dates():
+    assert fiscal.urssaf_due_date(2026, 1) == date(2026, 2, 28)
+    assert fiscal.urssaf_due_date(2026, 12) == date(2027, 1, 31)
+    assert fiscal.urssaf_due_date(2026, 2, "quarterly") == date(2026, 4, 30)
+
+
+# ---------- API / sécurité ----------
+@pytest.fixture()
+def client():
+    db.init()
+    with db.db() as c:
+        c.execute("DELETE FROM users")
+    uri = security.create_user("owen@example.com", "un-mot-de-passe-solide")
+    secret = uri.split("secret=")[1].split("&")[0]
+    return TestClient(main.app), secret
+
+
+def test_requires_auth(client):
+    c, _ = client
+    for path in ("/api/dashboard", "/api/transactions", "/api/receipts", "/api/reports", "/api/settings"):
+        assert c.get(path).status_code == 401
+
+
+def test_login_flow(client):
+    c, secret = client
+    bad = c.post("/api/login", json={"email": "owen@example.com", "password": "un-mot-de-passe-solide", "code": "000000"})
+    assert bad.status_code == 401
+    ok = c.post("/api/login", json={"email": "owen@example.com", "password": "un-mot-de-passe-solide",
+                                    "code": pyotp.TOTP(secret).now()})
+    assert ok.status_code == 200
+    assert c.get("/api/dashboard").status_code == 200
+    r = c.post("/api/bank/import", files={"file": ("e.csv", BP_CSV.encode(), "text/csv")})
+    assert r.status_code == 200 and r.json()["rows_in_file"] == 4
+    assert c.post("/api/bank/import", files={"file": ("e.csv", b"n'importe quoi", "text/csv")}).status_code == 422
+    assert c.put("/api/settings", json={"evil": 1}).status_code == 400
+    assert c.get("/").status_code == 200
+
+
+SHOPIFY_CSV = """Name,Email,Financial Status,Paid at,Fulfillment Status,Total,Refunded Amount,Created at,Lineitem name,Billing Name
+#1001,a@x.fr,paid,2026-01-10 14:32:11 +0100,fulfilled,120.00,0.00,2026-01-10 14:30:00 +0100,Filtre,Léa M
+#1001,,,,,,,,Pompe,
+#1002,b@x.fr,pending,,unfulfilled,50.00,0.00,2026-01-12 10:00:00 +0100,Plante,Paul
+#1003,c@x.fr,partially_refunded,2026-02-03 09:00:00 +0100,fulfilled,80.50,20.00,2026-02-03 08:59:00 +0100,Bocal,Sam
+#0999,d@x.fr,paid,2025-12-30 09:00:00 +0100,fulfilled,10.00,0.00,2025-12-30 08:59:00 +0100,Vieux,Zoe
+"""
+
+
+def test_shopify_csv_import(con):
+    from app import shopify_csv
+    orders = shopify_csv.parse_orders(SHOPIFY_CSV)
+    assert [o["name"] for o in orders] == ["#1001", "#1003", "#0999"]  # pending exclu, lignes d'articles fusionnées
+    res = shopify_csv.import_orders(con, orders)
+    assert res["added"] == 2 and res["skipped"] == 1  # 2025 ignoré
+    assert shopify_csv.import_orders(con, orders)["added"] == 0  # réimport : pas de doublon
+    assert fiscal.month_summary(con, 2026, 1)["ca"] == 12000
+    assert fiscal.month_summary(con, 2026, 2)["ca"] == 6050  # 80,50 - 20 remboursés
+
+
+def test_csv_then_api_no_double_count(con):
+    from app import shopify_csv
+    shopify_csv.import_orders(con, shopify_csv.parse_orders(SHOPIFY_CSV))
+    shopify.store_order(con, _order_api("#1001", "120.00", "2026-01-10"))
+    assert fiscal.month_summary(con, 2026, 1)["ca"] == 12000
+
+
+def _order_api(name, price, d):
+    return {"id": 555, "name": name, "total_price": price, "financial_status": "paid",
+            "created_at": d + "T10:00:00+01:00", "refunds": [], "customer": {}}
+
+
+def test_french_headers_and_bad_file():
+    from app import shopify_csv
+    fr = "Nom;Statut du paiement;Payé à;Total;Montant remboursé\n#5;paid;2026-03-01 10:00:00 +0100;42,50;0,00\n"
+    assert shopify_csv.parse_orders(fr)[0]["gross_cents"] == 4250
+    with pytest.raises(ValueError):
+        shopify_csv.parse_orders("a,b\n1,2\n")
+
+
+def _bp_pdf(rows):
+    """PDF imitant un relevé Banque Populaire (mêmes colonnes x : date / libellé / débit / crédit)."""
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=(595.3, 842))
+    c.drawString(20, 800, "Date comptable"); c.drawString(114, 800, "Libellé")
+    y = 770
+    for d, label, cents, extra in rows:
+        c.drawString(20, y, d); c.drawString(114, y, label)
+        x = 523 if cents > 0 else 401
+        c.drawString(x, y, f"{abs(cents) / 100:.2f}".replace(".", ",") + " EUR")
+        if extra:
+            c.drawString(114, y - 13.8, extra)
+            y -= 14
+        y -= 30
+    c.drawString(100, 40, "Sauf erreur ou omission et sous réserve des opérations en cours.")
+    c.save()
+    return b.getvalue()
+
+
+def test_parse_bp_pdf_debit_credit_and_wrapped_label():
+    pdf = _bp_pdf([("30/11/2026", "STRIPE", 22822, None), ("30/11/2026", "Owen Gury", -31774, None),
+                   ("26/05/2026", "RETRAIT D'ESPECES GAB SAINTE FOY FR", -6000, "PINEUILH"),
+                   ("27/08/2026", "SP ZENAQUATIQUE DONT FRAIS:0,00", 2599, None)])
+    rows = bank.parse_file("releve.pdf", pdf)
+    assert [(r["date"], r["amount_cents"]) for r in rows] == [
+        ("2026-11-30", 22822), ("2026-11-30", -31774), ("2026-05-26", -6000), ("2026-08-27", 2599)]
+    assert rows[2]["label"].endswith("FOY FR PINEUILH")  # suite du libellé rattachée
+    assert not any("Sauf erreur" in r["label"] for r in rows)
+
+
+def test_real_world_categorisation(con):
+    rows = [{"date": "2026-11-30", "label": "STRIPE", "amount_cents": 22822},
+            {"date": "2026-11-30", "label": "PayPal Europe S.a.r.l. e", "amount_cents": 3015},
+            {"date": "2026-11-30", "label": "Owen Gury", "amount_cents": -31774},
+            {"date": "2026-11-08", "label": "GURY OWEN", "amount_cents": 17154},
+            {"date": "2026-11-03", "label": "SHOPIFY* IE DUBLIN", "amount_cents": -4959},
+            {"date": "2026-11-03", "label": "FACEBK *ABC fb.me/ads", "amount_cents": -5000},
+            {"date": "2026-11-03", "label": "Sendcloud SAS FR Paris", "amount_cents": -14269},
+            {"date": "2026-11-03", "label": "URSSAF AQUITAINE", "amount_cents": -17300},
+            {"date": "2026-11-18", "label": "Virement vers Dennerle Plants", "amount_cents": -21000}]
+    bank.import_rows(con, rows)
+    got = {r["label"]: (r["category"], r["kind"]) for r in con.execute("SELECT * FROM transactions")}
+    assert got["STRIPE"] == ("Versement Stripe", "payout")
+    assert got["PayPal Europe S.a.r.l. e"] == ("Versement PayPal", "payout")
+    assert got["Owen Gury"] == ("Virement interne", "ignore")
+    assert got["GURY OWEN"] == ("Virement interne", "ignore")
+    assert got["SHOPIFY* IE DUBLIN"] == ("Logiciels et abonnements", "depense")  # abonnement, pas un versement
+    assert got["FACEBK *ABC fb.me/ads"][0] == "Publicite"
+    assert got["Sendcloud SAS FR Paris"][0] == "Frais d'expedition"
+    assert got["URSSAF AQUITAINE"][0] == "Cotisations URSSAF"
+    assert got["Virement vers Dennerle Plants"][0] == "Achats de marchandises"
+
+
+def test_ca_from_orders_else_estimated_from_payouts(con):
+    bank.import_rows(con, [{"date": "2026-10-05", "label": "STRIPE", "amount_cents": 10000},
+                           {"date": "2026-11-05", "label": "STRIPE", "amount_cents": 20000},
+                           {"date": "2026-11-06", "label": "Owen Gury", "amount_cents": -50000}])
+    shopify.store_order(con, _order_api("#1", "300.00", "2026-11-04"))
+    nov = fiscal.month_summary(con, 2026, 11)
+    assert nov["ca"] == 30000 and not nov["ca_is_estimate"]  # commandes (brut) prioritaires
+    octo = fiscal.month_summary(con, 2026, 10)
+    assert octo["ca"] == 10000 and octo["ca_is_estimate"]  # pas de commandes : estimation banque
+    year = fiscal.year_summary(con, 2026)
+    assert year["ca"] == 40000 and year["estimated_months"] == ["2026-10"]
+    assert fiscal.month_summary(con, 2026, 11)["indicative_result"] == 30000 - round(30000 * 0.13415)  # virement interne exclu
+
+
+def test_accounts_do_not_collide(con):
+    r = [{"date": "2026-05-01", "label": "ACHAT X", "amount_cents": -1000}]
+    assert bank.import_rows(con, r, "Banque Populaire")["added"] == 1
+    assert bank.import_rows(con, r, "Fortuneo")["added"] == 1
+    assert bank.import_rows(con, r, "Fortuneo")["added"] == 0
+
+
+def test_overlapping_exports_do_not_double_count(con):
+    mois1 = [{"date": "2026-04-02", "label": "STRIPE", "amount_cents": 5000},
+             {"date": "2026-04-02", "label": "CB X", "amount_cents": -1350},
+             {"date": "2026-04-02", "label": "CB X", "amount_cents": -1350}]
+    assert bank.import_rows(con, mois1)["added"] == 3
+    # Même période réexportée avec d'autres libellés (PDF puis CSV) + une nouvelle ligne : seule la nouvelle est ajoutée.
+    mois1b = [{"date": "2026-04-02", "label": "VIR STRIPE PAYOUT", "amount_cents": 5000},
+              {"date": "2026-04-02", "label": "CARTE X FR", "amount_cents": -1350},
+              {"date": "2026-04-02", "label": "CARTE X FR", "amount_cents": -1350},
+              {"date": "2026-04-03", "label": "NOUVEAU", "amount_cents": -100}]
+    res = bank.import_rows(con, mois1b)
+    assert res["added"] == 1 and res["duplicates"] == 3
+    # Un 3e achat identique le même jour (vraie opération en plus) est bien ajouté.
+    assert bank.import_rows(con, mois1b + [{"date": "2026-04-02", "label": "CARTE X FR", "amount_cents": -1350}])["added"] == 1
+
+
+def test_internal_transfer_does_not_swallow_the_real_payment(con):
+    bp = [{"date": "2026-05-07", "label": "VIREMENT SORTANT", "amount_cents": -23400},
+          {"date": "2026-05-09", "label": "ACHAT AMBIGU", "amount_cents": -5000}]
+    fo = [{"date": "2026-05-07", "label": "VIREMENT ENTRANT", "amount_cents": 23400},
+          {"date": "2026-05-07", "label": "Prlv Urssaf D'aquitaine", "amount_cents": -23400},
+          {"date": "2026-05-04", "label": "Prlv American Express Carte-Fran", "amount_cents": -95558}]
+    bank.import_rows(con, bp, "Banque Populaire")
+    bank.import_rows(con, fo, "Fortuneo")
+    # Le prélèvement URSSAF est déjà classé : seul le couple virement sortant/entrant de 234 € est interne.
+    assert bank.match_internal_transfers(con) == 1
+    got = {r["label"]: (r["category"], r["kind"]) for r in con.execute("SELECT * FROM transactions")}
+    assert got["VIREMENT SORTANT"] == ("Virement interne", "ignore") == got["VIREMENT ENTRANT"]
+    assert got["ACHAT AMBIGU"] == ("A classer", "depense")
+    assert got["Prlv Urssaf D'aquitaine"] == ("Cotisations URSSAF", "depense")
+    assert got["Prlv American Express Carte-Fran"] == ("Carte American Express", "settlement")
+
+
+def test_unambiguous_transfer_pair_detected(con):
+    bank.import_rows(con, [{"date": "2026-10-29", "label": "VIREMENT X", "amount_cents": -17300}], "Banque Populaire")
+    bank.import_rows(con, [{"date": "2026-10-29", "label": "VIREMENT Y", "amount_cents": 17300}], "Fortuneo")
+    assert bank.match_internal_transfers(con) == 1
+    assert fiscal.month_summary(con, 2026, 10)["other_income"] == 0  # le crédit n'est plus compté comme recette
+
+
+def _amex_pdf(period_end_text, header_totals, rows):
+    """Relevé Amex factice : date x=14, détail x=101, montant x≈490 ; « CR » imprimé à part sous le montant."""
+    b = io.BytesIO()
+    c = canvas.Canvas(b, pagesize=(595.2, 841.7))
+    c.drawString(72, 799, "La Gold Card American Express")
+    c.drawString(84, 650, header_totals)
+    c.drawString(14, 629, period_end_text)
+    c.drawString(14, 531, "Opérations pour OWEN GURY")
+    y = 505
+    for d, label, cents, credit in rows:
+        c.drawString(14, y, f"{d} {d}"); c.drawString(101, y - 1, label)
+        c.drawRightString(520, y, f"{abs(cents) / 100:.2f}".replace(".", ","))
+        if credit:
+            c.drawString(511, y - 10, "CR")
+            y -= 10
+        y -= 17
+    c.save()
+    return b.getvalue()
+
+
+AMEX = _amex_pdf("Le relevé du 26 mars au 25 avril 2026 comprend tous les frais",
+                 "1 039,65 - 1 049,65 + 965,58 = 955,58",
+                 [("30 mars", "PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI", 103965, True),
+                  ("27 mars", "FACEBK *AB12 DUBLIN", 5000, False),
+                  ("3 avr", "SHOPIFY* 504 DUBLIN", 5888, False),
+                  ("10 avr", "GOOGLE*ADS123 GOOGLE.COM", 1000, True),
+                  ("15 avr", "AIRBNB * HM123 LONDON", 89480, False),
+                  ("16 avr", "FACEBK *CD34 DUBLIN", 22900, False),
+                  ("18 avr", "ANTHROPIC CLAUDE SUB", 4320, False)] )
+
+
+def test_amex_pdf_parsed_with_abbreviated_months_and_cr():
+    # La somme fabriquée ne colle pas au bandeau : l'extraction doit alors être REFUSÉE (garde-fou).
+    with pytest.raises(ValueError, match="incohérente"):
+        bank.parse_file("amex.pdf", AMEX)
+    ok = _amex_pdf("Le relevé du 26 mars au 25 avril 2026 comprend tous les frais",
+                   "0,00 - 1 049,65 + 1 275,88 = 226,23",
+                   [("30 mars", "PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI", 103965, True),
+                    ("10 avr", "GOOGLE*ADS123 GOOGLE.COM", 1000, True),
+                    ("27 mars", "FACEBK *AB12 DUBLIN", 5000, False),
+                    ("3 avr", "SHOPIFY* 504 DUBLIN", 5888, False),
+                    ("15 avr", "AIRBNB * HM123 LONDON", 89480, False),
+                    ("16 avr", "FACEBK *CD34 DUBLIN", 22900, False),
+                    ("18 avr", "ANTHROPIC CLAUDE SUB", 4320, False)])
+    rows, meta = bank.parse_statement("amex.pdf", ok)
+    assert meta == {"end_date": "2026-04-25", "due": 22623, "debit": 127588, "credit": 104965}
+    by = {r["label"][:8]: r["amount_cents"] for r in rows}
+    assert by["PRELEVEM"] == 103965 and by["GOOGLE*A"] == 1000  # CR -> crédit
+    assert by["FACEBK *"] in (-5000, -22900) and by["SHOPIFY*"] == -5888
+    assert all(r["date"].startswith("2026-") for r in rows) and len(rows) == 7
+
+
+def test_amex_statement_covers_settlement_without_double_count(con):
+    # 1) Prélèvement Amex vu sur Fortuneo, relevé détaillé pas encore importé : compté (estimation).
+    bank.import_rows(con, [{"date": "2026-05-04", "label": "Prlv American Express Carte-Fran", "amount_cents": -95558}], "Fortuneo")
+    assert fiscal.month_summary(con, 2026, 5)["operating_expenses"] == 95558
+    # 2) Import du relevé détaillé : achats comptés, règlement rapproché et ignoré.
+    detail = [{"date": "2026-04-03", "label": "FACEBK *AB", "amount_cents": -50000},
+              {"date": "2026-04-15", "label": "AIRBNB * HM LONDON", "amount_cents": -45558},
+              {"date": "2026-04-10", "label": "GOOGLE*ADS refund", "amount_cents": 1000},
+              {"date": "2026-04-29", "label": "PRELEVEMENT AUTOMATIQUE ENREGISTRE-MERCI", "amount_cents": 99999}]
+    bank.save_amex_statement(con, {"end_date": "2026-04-25", "due": 95558, "debit": 95558, "credit": 99999})
+    bank.import_rows(con, detail, "American Express")
+    assert bank.cover_amex_settlements(con) == 1
+    apr, may = fiscal.month_summary(con, 2026, 4), fiscal.month_summary(con, 2026, 5)
+    assert may["operating_expenses"] == 0                       # plus de double emploi
+    assert apr["operating_expenses"] == 50000 - 1000            # Airbnb = personnel (ignoré), remboursement déduit
+    assert apr["other_income"] == 0 and may["other_income"] == 0  # un crédit de carte n'est jamais du CA
+
+
+def test_owner_answers_rules(con):
+    rows = [{"date": "2026-07-24", "label": "Vir Inst Mme Sophie Achard", "amount_cents": 26429},
+            {"date": "2026-11-06", "label": "TELE FAUBOURG", "amount_cents": 13503},
+            {"date": "2026-11-30", "label": "Plantes", "amount_cents": -44690},
+            {"date": "2026-04-04", "label": "Ludivine Gosse", "amount_cents": -35000},
+            {"date": "2026-05-24", "label": "EPC*EPIC GAMES STORE", "amount_cents": -639},
+            {"date": "2026-09-22", "label": "ALIBABA.COM SINGAPORE", "amount_cents": -1686},
+            {"date": "2026-04-03", "label": "DEPOT D'ESPECES", "amount_cents": 55000}]
+    bank.import_rows(con, rows)
+    got = {r["label"][:10]: (r["category"], r["kind"]) for r in con.execute("SELECT * FROM transactions")}
+    assert got["Vir Inst M"][1] == "ignore" and got["TELE FAUBO"][1] == "ignore"   # ni vente ni CA
+    assert got["Plantes"] == ("Achats de marchandises", "depense")
+    assert got["Ludivine G"] == ("Prestations et services", "depense")
+    assert got["EPC*EPIC G"][1] == "ignore"
+    assert got["ALIBABA.CO"][0] == "Achats de marchandises"
+    assert got["DEPOT D'ES"] == ("Depot d'especes (non CA)", "ignore")  # pas de vente hors Shopify
+    assert fiscal.month_summary(con, 2026, 7)["other_income"] == 0
+
+
+SHOP_REPORT = '''"Mois","Commandes","Ventes brutes","Réductions","Annulations de ventes","Ventes nettes","Frais d'expédition","Droits de douane","Frais supplémentaires","Taxes","Ventes totales","Month (previous_period)","Orders (previous_period)"
+"2026-01-01",128,2668.53,-229.84,-66.79,2371.9,783.69,0,0,0,3155.59,"2025-02-01",0
+"2026-02-01",106,3357.98,-220.78,-34.21,3102.99,676.71,0,0,0,3779.7,"2025-03-01",0
+"2025-12-01",35,668.39,-29.96,-63.42,575.01,267.94,0,0,0,842.95,"2025-12-01",1
+'''
+
+
+def test_shopify_monthly_report_is_ca_source(con):
+    from app import shopify_csv
+    assert shopify_csv.is_monthly_report(SHOP_REPORT) and not shopify_csv.is_monthly_report(SHOPIFY_CSV)
+    res = shopify_csv.import_monthly_report(con, shopify_csv.parse_monthly_report(SHOP_REPORT))
+    assert res["added"] == 2 and res["skipped"] == 1 and res["total_cents"] == 3155.59e2 + 3779.7e2 + 842.95e2
+    bank.import_rows(con, [{"date": "2026-01-10", "label": "STRIPE", "amount_cents": 99900}])
+    jan = fiscal.month_summary(con, 2026, 1)
+    assert jan["ca"] == 315559 and not jan["ca_is_estimate"] and jan["shop_orders"] == 128   # rapport > estimation bancaire
+    assert jan["cotisations"] == round(315559 * 0.123)
+    # Si les commandes détaillées sont importées ensuite, elles prennent le pas sur le rapport.
+    shopify.store_order(con, _order_api("#1", "100.00", "2026-01-10"))
+    assert fiscal.month_summary(con, 2026, 1)["ca"] == 10000
+    assert shopify_csv.import_monthly_report(con, shopify_csv.parse_monthly_report(SHOP_REPORT))["updated"] == 2  # réimport sans doublon
+
+
+def test_small_credits_never_become_revenue(con):
+    bank.import_rows(con, [{"date": "2026-02-05", "label": "LE GROUPE LA POSTE", "amount_cents": 9223},
+                           {"date": "2026-02-10", "label": "LA POSTE.FR DONT FRAIS:0,00E", "amount_cents": 1740},
+                           {"date": "2026-02-11", "label": "LA POSTE.FR FR PARIS CEDEX", "amount_cents": -1098},
+                           {"date": "2026-08-25", "label": "SP ZENAQUATIQUE FR THENAC", "amount_cents": -2599},
+                           {"date": "2026-08-27", "label": "SP ZENAQUATIQUE DONT FRAIS:0,00", "amount_cents": 2599},
+                           {"date": "2026-10-29", "label": "iPiD Europe B V", "amount_cents": 1}])
+    feb = fiscal.month_summary(con, 2026, 2)
+    assert feb["other_income"] == 0
+    assert feb["operating_expenses"] == 1098 - 9223 - 1740   # frais d'expédition nets des remboursements
+    assert fiscal.month_summary(con, 2026, 8)["other_income"] == 0 and fiscal.month_summary(con, 2026, 8)["operating_expenses"] == 0
+
+
+def test_urssaf_tracking(con):
+    bank.import_rows(con, [{"date": "2026-02-20", "label": "PRLV URSSAF COTISATIONS", "amount_cents": -10000},
+                           {"date": "2026-03-20", "label": "PRLV URSSAF COTISATIONS", "amount_cents": -5000}])
+    t = fiscal.urssaf_tracking(con, 2026)
+    assert len(t["months"]) == 12 and t["months"][1]["paid"] == 10000
+    assert t["months"][11]["paid_cum"] == 15000 and len(t["payments"]) == 2
+
+
+def test_acre_reduces_levies_until_end_date(con):
+    bank.import_rows(con, [{"date": "2026-03-10", "label": "SHOPIFY PAYOUT", "amount_cents": 100000}])
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('acre_end','2026-03-31')")
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,total_cents) VALUES('2026-03',100000),('2026-04',100000)")
+    con.commit()
+    mar, apr = fiscal.month_summary(con, 2026, 3), fiscal.month_summary(con, 2026, 4)
+    assert mar["cotisations"] == 6150 and apr["cotisations"] == 12300
+    assert fiscal.summary(con, __import__("datetime").date(2026, 3, 1), __import__("datetime").date(2026, 5, 1))["cotisations"] == 18450
+
+
+def test_cash_deposit_is_not_revenue(con):
+    bank.import_rows(con, [{"date": "2026-04-03", "label": "DEPOT D'ESPECES", "amount_cents": 55000}])
+    assert fiscal.month_summary(con, 2026, 4)["other_income"] == 0
+
+
+def test_card_fees_estimated(con):
+    con.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", [("card_fee_pct", "1.5"), ("card_fee_fixed", "0.25")])
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES('2026-05',38,102590)")
+    con.commit()
+    m = fiscal.month_summary(con, 2026, 5)
+    fee = {e["category"]: e["cents"] for e in m["expenses"]}["Frais de paiement (estimes)"]
+    assert fee == round(102590 * 0.015) + 38 * 25      # 1,5 % + 0,25 € par commande
+    assert m["operating_expenses"] == fee
+
+
+PAYOUTS_CSV = """Payout Date,Status,Charges,Refunds,Adjustments,Marketplace Sales Tax,Advances,Reserved Funds,Fees,Retried Amount,Total,Currency,Bank Reference
+2026-05-10,paid,100.00,-10.00,-5.00,0.00,0.00,0.00,3.00,0.00,82.00,EUR,REF1
+2026-05-20,paid,50.00,0.00,0.00,0.00,0.00,0.00,1.50,0.00,48.50,EUR,REF2
+2026-05-21,failed,50.00,0.00,0.00,0.00,0.00,0.00,1.50,0.00,48.50,EUR,
+2026-06-01,scheduled,20.00,0.00,0.00,0.00,0.00,0.00,0.80,0.00,19.20,EUR,
+"""
+
+
+def test_real_shopify_fees_replace_estimate(con):
+    con.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)", [("card_fee_pct", "1.5"), ("card_fee_fixed", "0.25")])
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES('2026-05',10,100000)")
+    con.commit()
+    assert shopify_csv.is_payouts_export(PAYOUTS_CSV) and not shopify_csv.is_monthly_report(PAYOUTS_CSV)
+    r = shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))
+    assert r["payouts"] == 3                      # le versement « failed » est ignoré
+    e = {x["category"]: x["cents"] for x in fiscal.month_summary(con, 2026, 5)["expenses"]}
+    assert e["Frais de paiement Shopify"] == 450 and "Litiges et ajustements Shopify" not in e   # par défaut : pas comptés
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('count_shopify_adjustments','1')")
+    e = {x["category"]: x["cents"] for x in fiscal.month_summary(con, 2026, 5)["expenses"]}
+    assert e["Litiges et ajustements Shopify"] == 500
+    assert "Frais de paiement (estimes)" not in e  # frais réels : plus d'estimation
+    shopify_csv.import_payouts(con, shopify_csv.parse_payouts(PAYOUTS_CSV))   # ré-import : pas de doublon
+    assert con.execute("SELECT COUNT(*) FROM shopify_fees").fetchone()[0] == 3
+
+
+def test_declared_urssaf_amount_overrides_calculation(con):
+    con.execute("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES('2026-11',10,123490)")
+    con.commit()
+    assert fiscal.month_summary(con, 2026, 11)["urssaf_total"] == 15331                 # calcul : 12,415 %
+    con.execute("INSERT INTO urssaf_declared(month,total_cents) VALUES('2026-11',15300)")
+    m = fiscal.month_summary(con, 2026, 11)
+    assert m["urssaf_total"] == 15300 and m["prelevements_total"] == 15300 + m["liberatoire"]   # montant réel URSSAF
+    assert fiscal.urssaf_tracking(con, 2026)["months"][10]["declared_cents"] == 15300
+
+
+def test_urssaf_rounding_matches_declarations(con):
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('urssaf_rounding','1')")
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('liberatoire_enabled','0')")
+    con.executemany("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES(?,?,?)",
+                    [("2026-10", 27, 180697), ("2026-11", 23, 123490)])
+    con.commit()
+    oct_, nov = fiscal.month_summary(con, 2026, 10), fiscal.month_summary(con, 2026, 11)
+    # récapitulatifs URSSAF réels : octobre 1 807 € -> 222 + 2 = 224 € ; novembre 1 235 € -> 152 + 1 = 153 €
+    assert (oct_["cotisations"], oct_["cfp"], oct_["urssaf_total"]) == (22200, 200, 22400)
+    assert (nov["cotisations"], nov["cfp"], nov["cci"], nov["urssaf_total"]) == (15200, 100, 0, 15300)
+
+
+def test_treasury_budget_and_commitments(con):
+    from datetime import date as D
+    from app import treasury
+    con.executemany("INSERT OR REPLACE INTO monthly_sales(month,orders,total_cents) VALUES(?,?,?)",
+                    [("2026-10", 20, 150000), ("2026-11", 20, 100000)])
+    # commande du 12/11 (justificatif) prélevée le 03/12 : compte dans le budget de NOVEMBRE
+    bank.import_rows(con, [{"date": "2026-12-03", "label": "DENERLE", "amount_cents": -30000}])
+    tid = con.execute("SELECT id FROM transactions").fetchone()[0]
+    con.execute("INSERT INTO receipts(filename,stored_path,supplier,doc_date,amount_cents,category,parsed_by,sha256,tx_id) "
+                "VALUES('c.pdf','/x','Denerle','2026-11-12',30000,'Achats de marchandises','h','h1',?)", (tid,))
+    con.execute("INSERT INTO planned_expenses(label,amount_cents,order_date,debit_date,category) "
+                "VALUES('Commande Aquadistri',10000,'2026-12-05','2027-01-03','Achats de marchandises')")
+    con.commit()
+    nov = treasury.month_budget(con, 2026, 11, D(2026, 11, 8))
+    dec = treasury.month_budget(con, 2026, 12, D(2026, 12, 8))
+    jan = treasury.month_budget(con, 2027, 1, D(2026, 12, 8))
+    stock = lambda m: next(e for e in m["envelopes"] if e["key"] == "stock")
+    assert nov["base_ca"] == 150000 and stock(nov)["budget_cents"] == 45000      # 30 % du CA = CA − (URSSAF M-2 + impôt 3 %) − expédition − paiement − pub − fixes
+    assert stock(nov)["spent_cents"] == 0                                        # le prélèvement du 03/12 n'est pas en novembre
+    assert dec["base_ca"] == 100000 and stock(dec)["spent_cents"] == 30000       # prélevé le 03/12 : budget de décembre
+    assert stock(jan)["spent_cents"] == 10000                                    # commande prévue prélevée le 03/01 : budget de janvier
+    assert any(u["kind"] == "prevu" for u in dec["upcoming"])
+    # la commande prévue (prélevée le 03/01) ne retire rien au bénéfice de décembre mais fait démarrer janvier à -100 €
+    assert dec["upcoming_this_cents"] == 0 and dec["upcoming_next_cents"] == 10000 and dec["profit_next_start"] == -10000
+    assert dec["profit_final_month"] == dec["profit_cash"]
+    assert dec["cash"] is None
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('cash_balance','1000')")
+    c = treasury.month_budget(con, 2026, 12, D(2026, 12, 8))["cash"]
+    assert c["balance_cents"] == 100000 and c["engaged_cents"] == 10000
+    assert c["free_cents"] == 100000 - c["owed_cents"] - 10000
+    assert dec["profit_general"] == dec["profit_year"] - 10000 and nov["profit_general"] == dec["profit_general"]   # indépendant du mois affiché

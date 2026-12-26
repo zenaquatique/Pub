@@ -18,6 +18,7 @@ ENVELOPES = [  # clé, libellé, catégories
     ("remuneration", "Rémunération (bénéfice à te verser)", []),
 ]
 FIXED_EUR = {"pub", "fixe"}
+MOIS_FR = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"]
 VARIABLE = {"obligatoire", "logistique", "paiement"}
 CAT_TO_ENV = {c: k for k, _, cats in ENVELOPES for c in cats}
 EFF = ("COALESCE((SELECT MIN(r.doc_date) FROM receipts r WHERE r.tx_id=t.id AND r.doc_date IS NOT NULL "
@@ -52,6 +53,9 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     py, pm = (year, month - 1) if month > 1 else (year - 1, 12)
     cur = fiscal.month_summary(con, year, month)
     prev = fiscal.month_summary(con, py, pm)
+    ppy, ppm = (py, pm - 1) if pm > 1 else (py - 1, 12)
+    pprev = fiscal.month_summary(con, ppy, ppm)      # l'URSSAF prélevée en M porte sur le CA de M-2 (déclaré en M-1)
+    urssaf_due = pprev["urssaf_total"] + pprev["liberatoire"]
     base = prev["ca"] or cur["ca"]            # sans CA le mois d'avant (début d'historique) : CA du mois
     spent: dict[str, dict[str, int]] = {k: {} for k, _, _ in ENVELOPES}
     add = lambda cat, cents: spent[_env(cat)].__setitem__(cat, spent[_env(cat)].get(cat, 0) + cents)
@@ -81,19 +85,20 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
             add(u["category"], u["amount_cents"])
     # 4) URSSAF du mois précédent encore à prélever
     is_cur = (today.year, today.month) == (year, month)
-    if is_cur or (year, month) == (today.year + (today.month == 12), today.month % 12 + 1):   # mois en cours ou mois prochain
-        due = prev["urssaf_total"] + prev["liberatoire"]
+    if (year, month) >= (today.year, today.month):
         paid = -fiscal._sum(con, "SELECT SUM(amount_cents) FROM transactions WHERE category='Cotisations URSSAF' AND date>=? AND date<?",
                             (a.isoformat(), b.isoformat()))
-        if due - paid > 0:
-            upcoming.append({"kind": "urssaf", "id": None, "label": f"URSSAF {pm:02d}/{py} (à déclarer / prélever)",
-                             "amount_cents": due - paid,
-                             "date": fiscal.urssaf_due_date(py, pm, st["urssaf_frequency"]).isoformat(),
+        if urssaf_due - paid > 0:
+            upcoming.append({"kind": "urssaf", "id": None, "label": f"URSSAF {ppm:02d}/{ppy} (prélevée début {MOIS_FR[month - 1]})",
+                             "amount_cents": urssaf_due - paid, "date": date(year, month, 9).isoformat(),
                              "debit_month": f"{year}-{month:02d}", "category": "Cotisations URSSAF"})
     envs = []
     for k, label, _ in ENVELOPES:
         if k in FIXED_EUR:     # pub et frais fixes : montant stable en euros, indépendant du CA
             budget = round(float(st[f"budget_{k}_eur"]) * 100)
+            pct = round(budget / base * 100, 1) if base else 0.0
+        elif k == "obligatoire":   # URSSAF exacte (CA de M-2) + provision d'impôt en % du CA de référence
+            budget = urssaf_due + round(base * float(st["budget_impot"]) / 100)
             pct = round(budget / base * 100, 1) if base else 0.0
         else:
             pct = float(st[f"budget_{k}"])
@@ -149,7 +154,7 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                 e["available_cents"] = round(want[e["key"]] * k)
         cash = {"balance_cents": cash, "date": st.get("cash_balance_date", ""), "owed_cents": owed, "engaged_cents": engaged_all,
                 "free_cents": free, "unassigned_cents": max(free_pos - sum(e["available_cents"] for e in flex), 0)}
-    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash, "shortfall_cents": shortfall,
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash, "shortfall_cents": shortfall, "impot_pct": float(st["budget_impot"]),
             "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,
             "profit_general": ytd - engaged_all,                              # bénéfice de l'année une fois tout ce qui est engagé payé
             "profit_final_month": cur["indicative_result"] - up_this,        # une fois tout ce qui sera prélevé CE mois retiré

@@ -370,17 +370,17 @@ async function pTreso(el) {
   const cats = dash.categories, mo = +t.month.slice(5), yr = t.month.slice(0, 4);
   const bm = MOIS[+t.base_month.slice(5) - 1];
   const rows = t.envelopes.map(e => {
-    const over = e.remaining_cents < 0 && !e.variable, pct = Math.min(100, e.used_pct);
+    const over = e.remaining_cents < 0, pct = Math.min(100, e.used_pct);
     const det = e.categories.map(c => `<tr class="sub" data-p="${e.key}" hidden><td style="padding-left:1.4rem" class="mut">${esc(c.category)}</td><td></td><td></td><td class="n mut">${eur(c.cents)}</td><td></td><td></td></tr>`).join("");
     return `<tr class="env" data-k="${e.key}" style="cursor:pointer"><td><b>${esc(e.label)}</b>${e.categories.length ? " ›" : ""}</td><td class="n">${e.pct} %</td><td class="n">${eur(e.budget_cents)}</td>
-      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : e.remaining_cents < 0 ? "" : "pos"}" ${e.remaining_cents < 0 && e.variable ? 'style="color:#b45309"' : ""}><b>${eur(e.remaining_cents)}</b></td>
+      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td>
       ${t.cash ? `<td class="n"><b>${eur(e.available_cents)}</b></td>` : ""}
       <td style="width:22%"><div class="bar"><i style="width:${pct}%;background:${over ? "#dc2626" : e.used_pct > 80 ? "#d97706" : "var(--p)"}"></i></div></td></tr>${det}`;
   }).join("");
   const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "vers " + MOIS[+u.debit_month.slice(5) - 1]}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
       <td>${u.kind === "prevu" ? `<button class="sec" data-del="${u.id}">Retirer</button>` : u.kind === "urssaf" ? '<a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a>' : ""}</td></tr>`).join("");
   el.innerHTML = `<div class="card"><div class="row"><input type="month" id="tm2" value="${t.month}" style="max-width:11rem">
-      <span class="mut">Budget prudent : le plus bas entre le CA du mois dernier et la moyenne des 3 derniers mois (${eur(t.base_ca)}). Chaque dépense compte dans le mois de son prélèvement.</span></div></div>
+      <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque dépense compte dans le mois de son prélèvement.</span></div></div>
     ${t.profit_final_month < 0 ? `<div class="card" style="border:2px solid #dc2626"><b class="neg">⚠ Attention : ${MOIS[mo - 1]} finit dans le rouge (${eur(t.profit_final_month)}) une fois tout prélevé. Ne passe pas de commande de plus.</b></div>` : t.profit_final_month < 5000 ? `<div class="card" style="border:2px solid #d97706"><b style="color:#b45309">Marge très faible : il ne te reste que ${eur(t.profit_final_month)} en ${MOIS[mo - 1]} une fois tout prélevé. Évite toute commande de plus.</b></div>` : ""}
     <div class="grid">
       <div class="card kpi"><div class="l">CA brut de ${MOIS[mo - 1]}</div><div class="v">${eur(t.ca_cur)}</div></div>
@@ -398,7 +398,7 @@ async function pTreso(el) {
         : '<p class="mut" style="font-size:.9rem">Entre le solde de tes comptes (Banque Populaire + Fortuneo + Amex) pour voir combien tu peux dépenser dans chaque enveloppe : stock, pub, rémunération…</p>'}</div>
     <div class="card"><h2>Budget de ${nmo} (déjà engagé)</h2><div class="tw"><table>
       <tr><th>Enveloppe</th><th class="n">Budget</th><th class="n">Déjà engagé</th><th class="n">Il reste</th></tr>${nrows}</table></div>
-      <p class="mut" style="font-size:.85rem">Les commandes que tu passes maintenant et qui seront prélevées en ${nmo} comptent ici. Budget prudent : le plus bas entre le CA du mois dernier et la moyenne des 3 derniers mois (${eur(nx.base_ca)}).</p></div>
+      <p class="mut" style="font-size:.85rem">Les commandes que tu passes maintenant et qui seront prélevées en ${nmo} comptent ici. Budget = pourcentage du CA de ${MOIS[mo - 1]} (${eur(nx.base_ca)} pour l'instant).</p></div>
     <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
       <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th>${t.cash ? '<th class="n">Dispo sur le compte</th>' : ""}<th></th></tr>
       <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td>${t.cash ? "<td></td>" : ""}<td></td></tr>
@@ -406,9 +406,9 @@ async function pTreso(el) {
       <tr><th colspan="3">Bénéfice actuel (déjà prélevé)</th><th class="n" colspan="3">${eur(t.profit_cash)}</th></tr>
       <tr><th colspan="3">Bénéfice final du mois (prélevé en ${MOIS[mo - 1]})</th><th class="n" colspan="3">${eur(t.profit_final_month)} <span class="mut">(cotisations dues ${eur(t.levies_cur)} comprises)</span></th></tr>
       <tr><th colspan="3">Déjà engagé pour le mois suivant</th><th class="n" colspan="3">${eur(-t.profit_next_start || 0)}</th></tr></table></div>
-      <p class="mut" style="font-size:.85rem">Touche une enveloppe pour voir ses catégories. URSSAF, expédition et frais de paiement sont subis : ils ne passent jamais en rouge, et s’ils dépassent leur part, c’est le budget de stock qui diminue. Stock = ce qui reste du CA une fois tout le reste prévu. Rouge = budget dépassé.${t.shortfall_cents ? ` <b class="neg">Avec ce CA, le stock minimum de 30 % dépasse de ${eur(t.shortfall_cents)} ce que laissent les autres postes : il faudra un CA plus élevé ou rogner ailleurs.</b>` : ""}</p>
+      <p class="mut" style="font-size:.85rem">Touche une enveloppe pour voir ses catégories. Rouge = budget dépassé.</p>
       <details><summary>Modifier les pourcentages (total ${t.pct_total} %)</summary><div class="row" style="flex-wrap:wrap">
-        ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br>${e.key === "obligatoire" ? `<input data-b="budget_impot" value="${t.impot_pct}" size="4" inputmode="decimal"> % (provision impôt, l'URSSAF est calculée)` : e.fixed_eur ? `<input data-b="budget_${e.key}_eur" value="${e.budget_cents / 100}" size="5" inputmode="decimal"> € fixe` : `<input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %`}</label>`).join("")}
+        ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br>${`<input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %`}</label>`).join("")}
         <button class="pri" id="bs">Enregistrer</button></div></details></div>
     <div class="card"><h2>À venir</h2>${up ? `<div class="tw"><table><tr><th>Libellé</th><th>Prélèvement prévu</th><th>Catégorie</th><th class="n">Montant</th><th></th></tr>${up}</table></div>` : '<p class="mut">Rien à venir.</p>'}
       <h3>Ajouter une commande payée plus tard</h3><div class="row" style="flex-wrap:wrap">

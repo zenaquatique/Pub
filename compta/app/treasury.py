@@ -17,9 +17,7 @@ ENVELOPES = [  # clé, libellé, catégories
     ("securite", "Trésorerie de sécurité (à mettre de côté)", []),
     ("remuneration", "Rémunération (bénéfice à te verser)", []),
 ]
-FIXED_EUR = {"pub", "fixe"}
 MOIS_FR = ["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"]
-VARIABLE = {"obligatoire", "logistique", "paiement"}
 CAT_TO_ENV = {c: k for k, _, cats in ENVELOPES for c in cats}
 EFF = ("COALESCE((SELECT MIN(r.doc_date) FROM receipts r WHERE r.tx_id=t.id AND r.doc_date IS NOT NULL "
        "AND r.doc_date<t.date AND julianday(t.date)-julianday(r.doc_date)<=45), t.date)")
@@ -56,19 +54,9 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     ppy, ppm = (py, pm - 1) if pm > 1 else (py - 1, 12)
     pprev = fiscal.month_summary(con, ppy, ppm)      # l'URSSAF prélevée en M porte sur le CA de M-2 (déclaré en M-1)
     urssaf_due = pprev["urssaf_total"] + pprev["liberatoire"]
-    # base du budget : moyenne du CA des 3 derniers mois (lisse les mois faibles ou forts) ; sans historique : CA du mois
-    ys, ms_ = year, month
-    last3 = []
-    for _ in range(3):
-        ms_ -= 1
-        if ms_ == 0:
-            ys, ms_ = ys - 1, 12
-        last3.append(fiscal.month_summary(con, ys, ms_)["ca"])
-    nz = [c for c in last3 if c > 0]
-    avg = round(sum(nz) / len(nz)) if nz else cur["ca"]
-    base = min(avg, last3[0]) if last3[0] > 0 else avg      # prudence : jamais plus que le dernier mois, pour ne pas finir dans le rouge
+    base = prev["ca"] or cur["ca"]            # budget = % du CA du mois d'avant (sans historique : CA du mois)
     if (year, month) < (today.year, today.month) and cur["ca"] > 0:
-        base = cur["ca"]            # mois terminé : on compare au CA réellement fait ce mois-là
+        base = cur["ca"]                      # mois terminé : comparé à son propre CA
     spent: dict[str, dict[str, int]] = {k: {} for k, _, _ in ENVELOPES}
     add = lambda cat, cents: spent[_env(cat)].__setitem__(cat, spent[_env(cat)].get(cat, 0) + cents)
     # 1) dépenses bancaires, au mois du prélèvement
@@ -106,39 +94,16 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                              "debit_month": f"{year}-{month:02d}", "category": "Cotisations URSSAF"})
     envs = []
     for k, label, _ in ENVELOPES:
-        if k in FIXED_EUR:     # pub et frais fixes : montant stable en euros, indépendant du CA
-            budget = round(float(st[f"budget_{k}_eur"]) * 100)
-            pct = round(budget / base * 100, 1) if base else 0.0
-        elif k == "obligatoire":   # URSSAF exacte (CA de M-2) + provision d'impôt en % du CA de référence
-            budget = urssaf_due + round(base * float(st["budget_impot"]) / 100)
-            pct = round(12.415 + float(st["budget_impot"]), 1)    # taux théorique affiché ; le budget réel suit le CA de M-2
-        else:
-            pct = float(st[f"budget_{k}"])
-            budget = round(base * pct / 100)
+        pct = float(st[f"budget_{k}"])
+        budget = round(base * pct / 100)
         s = sum(spent[k].values())
         envs.append({"key": k, "label": label, "pct": pct, "budget_cents": budget, "spent_cents": s,
-                     "upcoming_cents": 0, "remaining_cents": budget - s, "used_pct": round(s / budget * 100) if budget else 0, "fixed_eur": k in FIXED_EUR,
+                     "upcoming_cents": 0, "remaining_cents": budget - s, "used_pct": round(s / budget * 100) if budget else 0,
                      "categories": [{"category": c, "cents": v} for c, v in sorted(spent[k].items(), key=lambda kv: -kv[1])]})
     # l'enveloppe « obligatoire » consomme les cotisations dues sur le CA du mois (pas seulement le prélèvement du jour)
     ob = next(e for e in envs if e["key"] == "obligatoire")
     ob["upcoming_cents"] = sum(u["amount_cents"] for u in upcoming if u["kind"] == "urssaf")  # pas encore compté dans « dépensé »
     ob["remaining_cents"] -= ob["upcoming_cents"]
-    # frais variables (URSSAF, expédition, paiement) : subis, pas pilotables → jamais « dépassés » ; leur dérive réduit le stock
-    for e in envs:
-        if e["key"] in VARIABLE:
-            used = e["spent_cents"] + (e["upcoming_cents"] or 0)
-            e["variable"] = True
-            e["effective_cents"] = max(e["budget_cents"], used)     # ce que le stock doit réellement laisser à ce poste
-            e["remaining_cents"] = e["budget_cents"] - used
-            e["used_pct"] = round(used / e["budget_cents"] * 100) if e["budget_cents"] else 0
-    stock = next(e for e in envs if e["key"] == "stock")
-    rest = base - sum(e.get("effective_cents", e["budget_cents"]) for e in envs if e["key"] != "stock")
-    floor = round(base * float(st["stock_min_pct"]) / 100)
-    stock["budget_cents"] = max(rest, floor, 0)            # le stock = ce qu'il reste, jamais sous le minimum voulu
-    shortfall = max(stock["budget_cents"] - rest, 0)       # ce qui manque pour tenir ce minimum avec les autres postes
-    stock["pct"] = round(stock["budget_cents"] / base * 100, 1) if base else stock["pct"]
-    stock["remaining_cents"] = stock["budget_cents"] - stock["spent_cents"]
-    stock["used_pct"] = round(stock["spent_cents"] / stock["budget_cents"] * 100) if stock["budget_cents"] else 0
     levies = cur["prelevements_total"]
     operating = sum(e["spent_cents"] for e in envs if e["key"] in ("stock", "logistique", "paiement", "pub", "fixe"))
     next_ym = _next_ym(year, month)
@@ -166,7 +131,7 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                 e["available_cents"] = round(want[e["key"]] * k)
         cash = {"balance_cents": cash, "date": st.get("cash_balance_date", ""), "owed_cents": owed, "engaged_cents": engaged_all,
                 "free_cents": free, "unassigned_cents": max(free_pos - sum(e["available_cents"] for e in flex), 0)}
-    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash, "shortfall_cents": shortfall, "impot_pct": float(st["budget_impot"]),
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash, 
             "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,
             "profit_general": ytd - engaged_all,                              # bénéfice de l'année une fois tout ce qui est engagé payé
             "profit_final_month": cur["indicative_result"] - up_this,        # une fois tout ce qui sera prélevé CE mois retiré

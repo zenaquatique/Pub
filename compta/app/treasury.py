@@ -102,6 +102,23 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     ob = next(e for e in envs if e["key"] == "obligatoire")
     ob["upcoming_cents"] = sum(u["amount_cents"] for u in upcoming if u["kind"] == "urssaf")  # pas encore compté dans « dépensé »
     ob["remaining_cents"] -= ob["upcoming_cents"]
+    # frais subis (URSSAF, expédition, paiement) : le % s'adapte à la réalité, l'excédent est pris sur le budget de stock
+    excess = 0
+    for e in envs:
+        if e["key"] in ("obligatoire", "logistique", "paiement"):
+            used = e["spent_cents"] + (e["upcoming_cents"] or 0)
+            if used > e["budget_cents"]:
+                excess += used - e["budget_cents"]
+                e["budget_cents"] = used
+                e["pct"] = round(used / base * 100, 1) if base else e["pct"]
+                e["remaining_cents"] = 0
+                e["used_pct"] = 100
+    if excess:
+        stock = next(e for e in envs if e["key"] == "stock")
+        stock["budget_cents"] = max(stock["budget_cents"] - excess, 0)
+        stock["pct"] = round(stock["budget_cents"] / base * 100, 1) if base else stock["pct"]
+        stock["remaining_cents"] = stock["budget_cents"] - stock["spent_cents"]
+        stock["used_pct"] = round(stock["spent_cents"] / stock["budget_cents"] * 100) if stock["budget_cents"] else 0
     levies = cur["prelevements_total"]
     operating = sum(e["spent_cents"] for e in envs if e["key"] in ("stock", "logistique", "paiement", "pub", "fixe"))
     next_ym = _next_ym(year, month)

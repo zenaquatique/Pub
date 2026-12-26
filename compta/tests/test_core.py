@@ -521,7 +521,7 @@ def test_treasury_budget_and_commitments(con):
     con.execute("INSERT INTO planned_expenses(label,amount_cents,order_date,debit_date,category) "
                 "VALUES('Commande Aquadistri',10000,'2026-12-05','2027-01-03','Achats de marchandises')")
     con.commit()
-    nov = treasury.month_budget(con, 2026, 11, D(2026, 12, 8))
+    nov = treasury.month_budget(con, 2026, 11, D(2026, 11, 8))
     dec = treasury.month_budget(con, 2026, 12, D(2026, 12, 8))
     jan = treasury.month_budget(con, 2027, 1, D(2026, 12, 8))
     stock = lambda m: next(e for e in m["envelopes"] if e["key"] == "stock")

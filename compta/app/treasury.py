@@ -67,6 +67,8 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     nz = [c for c in last3 if c > 0]
     avg = round(sum(nz) / len(nz)) if nz else cur["ca"]
     base = min(avg, last3[0]) if last3[0] > 0 else avg      # prudence : jamais plus que le dernier mois, pour ne pas finir dans le rouge
+    if (year, month) < (today.year, today.month) and cur["ca"] > 0:
+        base = cur["ca"]            # mois terminé : on compare au CA réellement fait ce mois-là
     spent: dict[str, dict[str, int]] = {k: {} for k, _, _ in ENVELOPES}
     add = lambda cat, cents: spent[_env(cat)].__setitem__(cat, spent[_env(cat)].get(cat, 0) + cents)
     # 1) dépenses bancaires, au mois du prélèvement
@@ -174,4 +176,4 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
             "upcoming_total": sum(u["amount_cents"] for u in upcoming),
             "profit_now": cur["ca"] - operating - levies,            # engagé : dépenses commandées + cotisations dues
             "profit_cash": cur["indicative_result"],                 # encaissé : dépenses déjà prélevées seulement
-            "operating_cents": operating, "pct_total": sum(e["pct"] for e in envs)}
+            "operating_cents": operating, "pct_total": round(sum(e["pct"] for e in envs), 1)}

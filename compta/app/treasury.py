@@ -115,7 +115,10 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
             e["pct"] = round(e["budget_cents"] / base * 100, 1) if base else e["pct"]
             e["used_pct"] = round(used / e["budget_cents"] * 100) if e["budget_cents"] else 0
     stock = next(e for e in envs if e["key"] == "stock")
-    stock["budget_cents"] = max(base - sum(e["budget_cents"] for e in envs if e["key"] != "stock"), 0)   # le stock = ce qu'il reste
+    rest = base - sum(e["budget_cents"] for e in envs if e["key"] != "stock")
+    floor = round(base * float(st["stock_min_pct"]) / 100)
+    stock["budget_cents"] = max(rest, floor, 0)            # le stock = ce qu'il reste, jamais sous le minimum voulu
+    shortfall = max(stock["budget_cents"] - rest, 0)       # ce qui manque pour tenir ce minimum avec les autres postes
     stock["pct"] = round(stock["budget_cents"] / base * 100, 1) if base else stock["pct"]
     stock["remaining_cents"] = stock["budget_cents"] - stock["spent_cents"]
     stock["used_pct"] = round(stock["spent_cents"] / stock["budget_cents"] * 100) if stock["budget_cents"] else 0
@@ -146,7 +149,7 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                 e["available_cents"] = round(want[e["key"]] * k)
         cash = {"balance_cents": cash, "date": st.get("cash_balance_date", ""), "owed_cents": owed, "engaged_cents": engaged_all,
                 "free_cents": free, "unassigned_cents": max(free_pos - sum(e["available_cents"] for e in flex), 0)}
-    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash,
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash, "shortfall_cents": shortfall,
             "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,
             "profit_general": ytd - engaged_all,                              # bénéfice de l'année une fois tout ce qui est engagé payé
             "profit_final_month": cur["indicative_result"] - up_this,        # une fois tout ce qui sera prélevé CE mois retiré

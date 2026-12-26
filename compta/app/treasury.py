@@ -99,7 +99,7 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
             pct = round(budget / base * 100, 1) if base else 0.0
         elif k == "obligatoire":   # URSSAF exacte (CA de M-2) + provision d'impôt en % du CA de référence
             budget = urssaf_due + round(base * float(st["budget_impot"]) / 100)
-            pct = round(budget / base * 100, 1) if base else 0.0
+            pct = round(12.415 + float(st["budget_impot"]), 1)    # taux théorique affiché ; le budget réel suit le CA de M-2
         else:
             pct = float(st[f"budget_{k}"])
             budget = round(base * pct / 100)

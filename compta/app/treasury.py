@@ -17,6 +17,7 @@ ENVELOPES = [  # clé, libellé, catégories
     ("securite", "Trésorerie de sécurité (à mettre de côté)", []),
     ("remuneration", "Rémunération (bénéfice à te verser)", []),
 ]
+FIXED_EUR = {"pub", "fixe"}
 VARIABLE = {"obligatoire", "logistique", "paiement"}
 CAT_TO_ENV = {c: k for k, _, cats in ENVELOPES for c in cats}
 EFF = ("COALESCE((SELECT MIN(r.doc_date) FROM receipts r WHERE r.tx_id=t.id AND r.doc_date IS NOT NULL "
@@ -91,11 +92,15 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                              "debit_month": f"{year}-{month:02d}", "category": "Cotisations URSSAF"})
     envs = []
     for k, label, _ in ENVELOPES:
-        pct = float(st[f"budget_{k}"])
-        budget = round(base * pct / 100)
+        if k in FIXED_EUR:     # pub et frais fixes : montant stable en euros, indépendant du CA
+            budget = round(float(st[f"budget_{k}_eur"]) * 100)
+            pct = round(budget / base * 100, 1) if base else 0.0
+        else:
+            pct = float(st[f"budget_{k}"])
+            budget = round(base * pct / 100)
         s = sum(spent[k].values())
         envs.append({"key": k, "label": label, "pct": pct, "budget_cents": budget, "spent_cents": s,
-                     "upcoming_cents": 0, "remaining_cents": budget - s, "used_pct": round(s / budget * 100) if budget else 0,
+                     "upcoming_cents": 0, "remaining_cents": budget - s, "used_pct": round(s / budget * 100) if budget else 0, "fixed_eur": k in FIXED_EUR,
                      "categories": [{"category": c, "cents": v} for c, v in sorted(spent[k].items(), key=lambda kv: -kv[1])]})
     # l'enveloppe « obligatoire » consomme les cotisations dues sur le CA du mois (pas seulement le prélèvement du jour)
     ob = next(e for e in envs if e["key"] == "obligatoire")

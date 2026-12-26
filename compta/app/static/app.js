@@ -407,7 +407,7 @@ async function pTreso(el) {
       <tr><th colspan="3">Déjà engagé pour le mois suivant</th><th class="n" colspan="3">${eur(-t.profit_next_start)}</th></tr></table></div>
       <p class="mut" style="font-size:.85rem">Touche une enveloppe pour voir ses catégories. URSSAF, expédition et frais de paiement sont subis : ils ne passent jamais en rouge, et s’ils dépassent leur part, c’est le budget de stock qui diminue. Stock = ce qui reste du CA une fois tout le reste prévu. Rouge = budget dépassé.</p>
       <details><summary>Modifier les pourcentages (total ${t.pct_total} %)</summary><div class="row" style="flex-wrap:wrap">
-        ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br><input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %</label>`).join("")}
+        ${t.envelopes.map(e => `<label style="margin:.3rem">${esc(e.label.split(" (")[0])}<br>${e.fixed_eur ? `<input data-b="budget_${e.key}_eur" value="${e.budget_cents / 100}" size="5" inputmode="decimal"> € fixe` : `<input data-b="budget_${e.key}" value="${e.pct}" size="4" inputmode="decimal"> %`}</label>`).join("")}
         <button class="pri" id="bs">Enregistrer</button></div></details></div>
     <div class="card"><h2>À venir</h2>${up ? `<div class="tw"><table><tr><th>Libellé</th><th>Prélèvement prévu</th><th>Catégorie</th><th class="n">Montant</th><th></th></tr>${up}</table></div>` : '<p class="mut">Rien à venir.</p>'}
       <h3>Ajouter une commande payée plus tard</h3><div class="row" style="flex-wrap:wrap">

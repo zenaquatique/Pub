@@ -30,7 +30,7 @@ DEFAULTS = {
     "urssaf_rounding": "1",         # 1 = arrondi à l'euro comme l'URSSAF, 0 = au centime
     # Budget mensuel en % du CA du mois précédent (somme = 100)
     "budget_obligatoire": "17.5", "budget_stock": "34.5", "budget_logistique": "18", "budget_paiement": "3",
-    "budget_pub": "20", "budget_fixe": "7", "budget_securite": "0", "budget_remuneration": "0", "cash_balance": "", "cash_balance_date": "",
+    "budget_pub": "20", "budget_fixe": "7", "budget_securite": "0", "budget_remuneration": "0", "budget_pub_eur": "310", "budget_fixe_eur": "140", "cash_balance": "", "cash_balance_date": "",
     "acre_end": "2026-03-31",       # fin de l'ACRE (AAAA-MM-JJ, vide = pas d'ACRE)
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }

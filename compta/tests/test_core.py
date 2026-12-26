@@ -525,7 +525,7 @@ def test_treasury_budget_and_commitments(con):
     dec = treasury.month_budget(con, 2026, 12, D(2026, 12, 8))
     jan = treasury.month_budget(con, 2027, 1, D(2026, 12, 8))
     stock = lambda m: next(e for e in m["envelopes"] if e["key"] == "stock")
-    assert nov["base_ca"] == 150000 and stock(nov)["budget_cents"] == 51750      # stock = reste du CA d'octobre (34,5 %)
+    assert nov["base_ca"] == 150000 and stock(nov)["budget_cents"] == 47250      # stock = CA d'octobre − frais variables − pub 310 € − fixes 140 €
     assert stock(nov)["spent_cents"] == 0                                        # le prélèvement du 03/12 n'est pas en novembre
     assert dec["base_ca"] == 100000 and stock(dec)["spent_cents"] == 30000       # prélevé le 03/12 : budget de décembre
     assert stock(jan)["spent_cents"] == 10000                                    # commande prévue prélevée le 03/01 : budget de janvier

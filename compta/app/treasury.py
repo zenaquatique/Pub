@@ -55,8 +55,6 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     pprev = fiscal.month_summary(con, ppy, ppm)      # l'URSSAF prélevée en M porte sur le CA de M-2 (déclaré en M-1)
     urssaf_due = pprev["urssaf_total"] + pprev["liberatoire"]
     base = prev["ca"] or cur["ca"]            # budget = % du CA du mois d'avant (sans historique : CA du mois)
-    if (year, month) < (today.year, today.month) and cur["ca"] > 0:
-        base = cur["ca"]                      # mois terminé : comparé à son propre CA
     spent: dict[str, dict[str, int]] = {k: {} for k, _, _ in ENVELOPES}
     add = lambda cat, cents: spent[_env(cat)].__setitem__(cat, spent[_env(cat)].get(cat, 0) + cents)
     # 1) dépenses bancaires, au mois du prélèvement

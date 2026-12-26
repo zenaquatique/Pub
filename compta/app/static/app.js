@@ -370,10 +370,10 @@ async function pTreso(el) {
   const cats = dash.categories, mo = +t.month.slice(5), yr = t.month.slice(0, 4);
   const bm = MOIS[+t.base_month.slice(5) - 1];
   const rows = t.envelopes.map(e => {
-    const over = e.remaining_cents < 0, pct = Math.min(100, e.used_pct);
+    const over = e.remaining_cents < 0 && !e.variable, pct = Math.min(100, e.used_pct);
     const det = e.categories.map(c => `<tr class="sub" data-p="${e.key}" hidden><td style="padding-left:1.4rem" class="mut">${esc(c.category)}</td><td></td><td></td><td class="n mut">${eur(c.cents)}</td><td></td><td></td></tr>`).join("");
     return `<tr class="env" data-k="${e.key}" style="cursor:pointer"><td><b>${esc(e.label)}</b>${e.categories.length ? " ›" : ""}</td><td class="n">${e.pct} %</td><td class="n">${eur(e.budget_cents)}</td>
-      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : "pos"}"><b>${eur(e.remaining_cents)}</b></td>
+      <td class="n">${eur(e.spent_cents + (e.upcoming_cents || 0))}</td><td class="n ${over ? "neg" : e.remaining_cents < 0 ? "" : "pos"}" ${e.remaining_cents < 0 && e.variable ? 'style="color:#b45309"' : ""}><b>${eur(e.remaining_cents)}</b></td>
       ${t.cash ? `<td class="n"><b>${eur(e.available_cents)}</b></td>` : ""}
       <td style="width:22%"><div class="bar"><i style="width:${pct}%;background:${over ? "#dc2626" : e.used_pct > 80 ? "#d97706" : "var(--p)"}"></i></div></td></tr>${det}`;
   }).join("");

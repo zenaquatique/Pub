@@ -110,12 +110,12 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     for e in envs:
         if e["key"] in VARIABLE:
             used = e["spent_cents"] + (e["upcoming_cents"] or 0)
-            e["budget_cents"] = max(e["budget_cents"], used)
+            e["variable"] = True
+            e["effective_cents"] = max(e["budget_cents"], used)     # ce que le stock doit réellement laisser à ce poste
             e["remaining_cents"] = e["budget_cents"] - used
-            e["pct"] = round(e["budget_cents"] / base * 100, 1) if base else e["pct"]
             e["used_pct"] = round(used / e["budget_cents"] * 100) if e["budget_cents"] else 0
     stock = next(e for e in envs if e["key"] == "stock")
-    rest = base - sum(e["budget_cents"] for e in envs if e["key"] != "stock")
+    rest = base - sum(e.get("effective_cents", e["budget_cents"]) for e in envs if e["key"] != "stock")
     floor = round(base * float(st["stock_min_pct"]) / 100)
     stock["budget_cents"] = max(rest, floor, 0)            # le stock = ce qu'il reste, jamais sous le minimum voulu
     shortfall = max(stock["budget_cents"] - rest, 0)       # ce qui manque pour tenir ce minimum avec les autres postes

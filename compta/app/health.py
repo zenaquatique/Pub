@@ -38,9 +38,10 @@ def month_ratios(con, year: int, month: int) -> dict | None:
         n_orders, n_missing = con.execute(
             "SELECT COUNT(*), COALESCE(SUM(NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)),0) "
             "FROM orders o WHERE o.paid_date>=? AND o.paid_date<?", (a.isoformat(), b.isoformat())).fetchone()
+        n_parcels = con.execute("SELECT COUNT(*) FROM shipments WHERE substr(COALESCE(date,''),1,7)=?", (ym,)).fetchone()[0]
         if not n_orders:
             ship_why = "aucune commande importée"
-        elif n_missing:
+        elif n_missing and n_parcels < n_orders:
             ship_why = f"{n_missing} commande(s) sur {n_orders} sans colis importé"
         else:
             row = con.execute("SELECT COALESCE(SUM(s.cost_cents),0), COUNT(DISTINCT s.order_name) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
@@ -50,7 +51,7 @@ def month_ratios(con, year: int, month: int) -> dict | None:
             except ValueError:
                 pack = 0
             bank_ship = sum(e["cents"] for e in s["expenses"] if treasury._env(e["category"]) == "logistique")
-            by["logistics"] += row[0] + pack * row[1] - bank_ship
+            by["logistics"] += row[0] + pack * (row[1] if not n_missing else n_orders) - bank_ship
             ship_basis = "colis"
     pm = profit.month_profit(con, year, month)
     qty = sum(l["qty"] for o in pm["orders"] for l in o["lines"])

@@ -528,6 +528,12 @@ async def shipping_import(files: list[UploadFile] = File(...), uid: int = Auth):
     return res
 
 
+@app.get("/api/shipping/summary")
+def shipping_summary(uid: int = Auth):
+    with db.db() as con:
+        return shipping.summary(con)
+
+
 @app.get("/api/shipping")
 def shipping_list(month: str, uid: int = Auth):
     with db.db() as con:

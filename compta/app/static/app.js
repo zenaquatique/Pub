@@ -316,6 +316,8 @@ async function pDepot(el) {
       <p><button class="pri" id="lpb">Lire et rattacher</button></p><div id="lpr"></div></div>
     ${zone("rc", "4. Justificatifs (factures, tickets)", ME.gemini_configured ? "PDF lus automatiquement par l'IA, puis rattachés à la dépense bancaire correspondante." : "PDF (lecture IA non configurée : lecture simplifiée, vérifie les montants).", "application/pdf")}
     <div class="card"><h2>Vérifier ce qui est importé</h2><div class="row">${monthPicker("vm")}</div></div>
+    <div class="card"><h2>Frais de port importés, mois par mois</h2><div class="tw" id="vs"></div>
+      <p class="mut" style="font-size:.85rem">« Sans colis » = commandes du mois qui n'ont pas encore leur coût de port. Quand il vaut 0, Santé affiche « colis » pour ce mois.</p></div>
     <div class="card"><h2>Commandes Shopify</h2><div class="tw" id="vo"></div></div>
     <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
   const showOrders = guard(async () => {
@@ -328,7 +330,13 @@ async function pDepot(el) {
     $("#vp").innerHTML = `<table><tr><th>Date</th><th class="n">Montant</th><th>Banque</th></tr>` + r.payouts.map(p =>
       `<tr><td>${dfr(p.date)}</td><td class="n">${eur(p.amount_cents)}</td><td>${p.tx_id ? '<span class="tag good">rapproché</span>' : '<span class="tag bad">non retrouvé</span>'}</td></tr>`).join("") + "</table>";
   });
-  $("#vm").onchange = showOrders; showOrders();
+  const showShip = guard(async () => {
+    const rows = await api("/shipping/summary");
+    $("#vs").innerHTML = rows.length ? `<table><tr><th>Mois</th><th class="n">Colis</th><th class="n">Coût</th><th class="n">Rattachés</th><th class="n">Sans commande</th><th class="n">Commandes</th><th class="n">Sans colis</th></tr>` +
+      rows.map(m => `<tr><td>${MOIS[+m.month.slice(5) - 1] || m.month} ${m.month.slice(0, 4)}</td><td class="n">${m.parcels}</td><td class="n">${eur(m.cost_cents)}</td><td class="n">${m.assigned}</td><td class="n">${m.unassigned || ""}</td><td class="n">${m.orders}</td><td class="n ${m.orders_missing ? "neg" : "pos"}">${m.orders ? m.orders_missing : ""}</td></tr>`).join("") + "</table>"
+      : '<p class="mut">Aucun colis importé pour l\'instant.</p>';
+  });
+  $("#vm").onchange = showOrders; showOrders(); showShip();
   const files = id => { const fs = [...$("#" + id + "f").files]; if (!fs.length) { toast("Choisis un ou plusieurs fichiers"); return null; } return fs; };
   const busy = async (id, fn) => { $("#" + id + "b").disabled = true; try { await fn(); $("#" + id + "f").value = ""; } finally { $("#" + id + "b").disabled = false; } };
   const ok = t => `<div class="alert info">${t}</div>`, ko = t => `<div class="alert danger">${t}</div>`;
@@ -369,14 +377,14 @@ async function pDepot(el) {
       res.errors.push(...r.errors);
       $("#ptr").innerHTML = ok(`${Math.min(i + 15, fs.length)} / ${fs.length} fichiers traités…`);
     }
-    $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) + res.errors.map(e => ko(esc(e))).join("");
+    $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) + res.errors.map(e => ko(esc(e))).join(""); showShip();
   }); });
 
   $("#lpb").onclick = guard(async () => {
     const t = $("#lpt").value.trim(); if (!t) return toast("Colle d'abord le texte de la page La Poste");
     $("#lpb").disabled = true; try {
       const r = await api("/shipping/laposte-list", {method: "POST", json: {text: t}});
-      $("#lpr").innerHTML = ok(`${r.read} colis lus : <b>${r.attached}</b> rattachés à une commande par le nom du client, <b>${r.named_only}</b> avec leur nom mais sans commande sûre (à choisir dans Rentabilité), ${r.skipped} déjà connus. Rapprochés des factures : ${r.matched_invoice}${r.created ? `, ajoutés car absents des factures : ${r.created}` : ""}.` + (Object.keys(r.why || {}).length ? `<br>Pourquoi pas de commande : ${Object.entries(r.why).map(([k, v]) => `${v} × ${esc(k)}`).join(" · ")}.` : ""));
+      $("#lpr").innerHTML = ok(`${r.read} colis lus : <b>${r.attached}</b> rattachés à une commande par le nom du client, <b>${r.named_only}</b> avec leur nom mais sans commande sûre (à choisir dans Rentabilité), ${r.skipped} déjà connus. Rapprochés des factures : ${r.matched_invoice}${r.created ? `, ajoutés car absents des factures : ${r.created}` : ""}.` + (Object.keys(r.why || {}).length ? `<br>Pourquoi pas de commande : ${Object.entries(r.why).map(([k, v]) => `${v} × ${esc(k)}`).join(" · ")}.` : "")); showShip();
       $("#lpt").value = "";
     } finally { $("#lpb").disabled = false; } });
   $("#rcb").onclick = guard(async () => { const fs = files("rc"); if (!fs) return; await busy("rc", async () => {

@@ -183,9 +183,38 @@ def gemini_parcels(raw: bytes, text: str) -> list[dict] | None:
         return None
 
 
+def parse_sendcloud_invoice(text: str) -> list[dict]:
+    """Facture Sendcloud : une ligne par type de colis (« Mondial Relay Point Relais 0-0.25kg (FR)  20%  € 3,25  4  € 13,00 »),
+    sans numéro de commande. Un colis par unité, au prix TTC (la franchise de TVA ne récupère pas la TVA), daté du début de période."""
+    inv = re.search(r"Num[ée]ro\(s\) de facture\s+(\S+)", text)
+    per = re.search(r"P[ée]riode de facturation\s*:\s*(\d{2})-(\d{2})-(\d{4})", text) or re.search(r"Date de facturation\s+(\d{2})-(\d{2})-(\d{4})", text)
+    if not inv or not per:
+        return []
+    date = f"{per.group(3)}-{per.group(2)}-{per.group(1)}"
+    num = lambda x: float(x.replace("\u202f", "").replace("\xa0", "").replace(" ", "").replace(",", "."))
+    out = []
+    for ln in text.splitlines():
+        m = re.match(r"^\s*(.+?)\s+(\d+(?:[.,]\d+)?)\s*%\s+€\s*([\d\s.,]+?)\s+(\d+)\s+€\s*([\d\s.,]+?)\s*$", ln)
+        if not m or re.search(r"v[ée]rifi|compte bancaire|bank account", m.group(1), re.I):
+            continue
+        label, tva, unit, qty = m.group(1), num(m.group(2)), num(m.group(3)), int(m.group(4))
+        wm = re.search(r"-\s*(\d+(?:[.,]\d+)?)\s*kg", label, re.I)
+        carrier = next((c for c in CARRIERS if c in label.lower()), "sendcloud")
+        cost = round(unit * (1 + tva / 100) * 100)
+        for i in range(qty):
+            out.append({"order": None, "date": date, "carrier": carrier, "weight_g": _weight_g(wm.group(1) + "kg") if wm else None,
+                        "cost_cents": cost, "ref": f"{inv.group(1)}:{label}:{i}"})
+    return out
+
+
 def parse_file(filename: str, raw: bytes) -> tuple[list[dict], str]:
     if raw.startswith(b"%PDF"):
         text = receipts.extract_text(raw)
+        if "sendcloud" in text.lower() and re.search(r"Num[ée]ro\(s\) de facture", text):
+            rows = parse_sendcloud_invoice(text)
+            if not rows:
+                raise ValueError("Facture Sendcloud sans colis (par exemple vérification du compte bancaire) : ignorée.")
+            return rows, "sendcloud"
         rows, letters = parse_laposte(text)
         via = "La Poste"
         if letters and not rows:
@@ -409,3 +438,19 @@ def suggest_orders(con, recipient: str, date: str, n: int = 3) -> list[dict]:
         if score >= 0.45:
             out.append({"score": round(score, 2), "name": o["name"], "customer": o["customer"], "paid_date": o["paid_date"], "gross_cents": o["gross_cents"]})
     return sorted(out, key=lambda x: (-x["score"], x["paid_date"]))[:n]
+
+
+def summary(con) -> list[dict]:
+    """Par mois : colis importés (nombre, coût, rattachés ou non) et commandes encore sans colis."""
+    months: dict[str, dict] = {}
+    get = lambda m: months.setdefault(m, {"month": m, "parcels": 0, "cost_cents": 0, "assigned": 0, "unassigned": 0, "orders": 0, "orders_missing": 0})
+    for r in con.execute("SELECT substr(COALESCE(s.date, o.paid_date, ''),1,7) AS m, s.cost_cents AS c, (o.name IS NOT NULL) AS ok "
+                         "FROM shipments s LEFT JOIN orders o ON o.name=s.order_name"):
+        if not r["m"]:
+            continue
+        x = get(r["m"]); x["parcels"] += 1; x["cost_cents"] += r["c"]
+        x["assigned" if r["ok"] else "unassigned"] += 1
+    for r in con.execute("SELECT substr(o.paid_date,1,7) AS m, COUNT(*) AS n, "
+                         "SUM(NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)) AS miss FROM orders o WHERE o.paid_date IS NOT NULL GROUP BY m"):
+        x = get(r["m"]); x["orders"] = r["n"]; x["orders_missing"] = r["miss"] or 0
+    return [months[k] for k in sorted(months)]

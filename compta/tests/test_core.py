@@ -778,3 +778,15 @@ def test_pdf_text_sendcloud_lines():
          "Total 3.44\n")
     rows = shipping.parse_pdf_text(t)
     assert [(r["order"], r["cost_cents"], r["date"]) for r in rows] == [("#1822", 344, "2026-08-19"), ("#1825", 1234, "2026-08-24"), ("#1825", -1234, "2026-08-24")]
+
+
+def test_sendcloud_invoice_pdf_lines():
+    from app import shipping
+    t = ("Numéro(s) de facture 3-25-FR0000001\nPériode de facturation: 20-10-2025 - 20-10-2025 \n"
+         "Description TVA Prix unitaire Quantité Total\nMondial Relay\nMes Envois \n"
+         "Mondial Relay Locker Delivery 0-0.25kg (FR) 20% € 3,15 2 € 6,30\n"
+         "Mondial Relay Point Relais 0-0.25kg (FR) 20% € 3,25 4 € 13,00\nMontant total € 23,16\n")
+    rows = shipping.parse_sendcloud_invoice(t)
+    assert len(rows) == 6 and sum(r["cost_cents"] for r in rows) == 2316        # 19,30 € HT + 20 % = 23,16 € TTC
+    assert rows[0]["date"] == "2025-10-20" and rows[0]["weight_g"] == 250 and len({r["ref"] for r in rows}) == 6
+    assert shipping.parse_sendcloud_invoice("Numéro(s) de facture X\nPériode de facturation: 14-10-2025 - 14-10-2025\nBank account verification\nPaiement initial pour vérifier votre compte bancaire. 0% € 0,02 1 € 0,02") == []

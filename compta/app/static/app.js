@@ -369,12 +369,12 @@ async function pDepot(el) {
   } finally { $("#shs").disabled = false; } });
 
   $("#ptb").onclick = guard(async () => { const fs = files("pt"); if (!fs) return; await busy("pt", async () => {
-    const res = {parcels: 0, added: 0, matched: 0, unassigned: 0, total_cents: 0, errors: []};
+    const res = {parcels: 0, added: 0, matched: 0, unassigned: 0, total_cents: 0, errors: [], notes: []};
     for (let i = 0; i < fs.length; i += 15) {                       // paquets de 15 fichiers (jusqu'à plusieurs dizaines de factures)
       const fd = new FormData(); fs.slice(i, i + 15).forEach(f => fd.append("files", f));
       const r = await api("/shipping/import", {method: "POST", body: fd});
       for (const k of ["parcels", "added", "matched", "unassigned", "total_cents"]) res[k] += r[k];
-      res.errors.push(...r.errors);
+      res.errors.push(...r.errors); res.notes.push(...(r.notes || []));
       $("#ptr").innerHTML = ok(`${Math.min(i + 15, fs.length)} / ${fs.length} fichiers traités…`);
     }
     $("#ptr").innerHTML = (res.parcels || !(res.notes || []).length ? ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) : "") + (res.notes || []).map(n => ok(esc(n))).join("") + res.errors.map(e => ko(esc(e))).join(""); showShip();

@@ -745,3 +745,17 @@ def test_purge_old_unassigned(con):
         con.execute("INSERT INTO shipments(ref,order_name,date,cost_cents) VALUES(?,?,?,500)", (ref, o, d))
     assert shipping.purge_old_unassigned(con) == 1                       # seul « a » : ancien et sans commande
     assert con.execute("SELECT COUNT(*) FROM shipments").fetchone()[0] == 2
+
+
+def test_repeat_customer_in_order(con):
+    from app import shipping
+    for i, (n, d) in enumerate((("#6001", "2026-04-01"), ("#6002", "2026-04-09"))):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid','Léa Moreau')", (f"r{i}", n, d, d))
+    page = ("Commande du 10/04/2026\nN°Z0100000010 | 2 articles | Payée\n"
+            "Colissimo - lea MOREAU\nPoids max : 0.30 kg\nFrance\n1\n7,59 € NET\nLivré : 12/04/2026\n"
+            "Commande du 02/04/2026\nN°Z0100000009 | 1 article | Payée\n"
+            "Colissimo - Lea Moreau\nPoids max : 0.10 kg\nFrance\n1\n5,49 € NET\nLivré : 04/04/2026\n")
+    r = shipping.import_laposte_list(con, shipping.parse_laposte_list(page))
+    assert r["attached"] == 2 and r["created"] == 2
+    got = dict(con.execute("SELECT cost_cents, order_name FROM shipments").fetchall())
+    assert got == {549: "#6001", 759: "#6002"}          # le colis le plus ancien va à la commande la plus ancienne

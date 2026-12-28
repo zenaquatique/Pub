@@ -582,7 +582,10 @@ def shipping_assign(sid: int, b: AssignIn, uid: int = Auth):
 @app.post("/api/shipping/auto-assign")
 def shipping_auto_assign(uid: int = Auth):
     with db.db() as con:
-        return shipping.auto_assign(con)
+        a = shipping.auto_assign(con)
+        b = shipping.assign_by_name(con)          # colis nommés (liste La Poste) : par nom du client, dans l'ordre des commandes
+        left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL").fetchone()[0]
+        return {"assigned": a["assigned"] + b["attached"], "left": left}
 
 
 @app.post("/api/shipping/purge-old")

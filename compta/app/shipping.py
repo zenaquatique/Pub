@@ -304,30 +304,39 @@ def _name_key(s: str) -> set[str]:
     return {t for t in products.norm(s).split() if len(t) > 1}
 
 
-def _order_for_name(con, name: str, date: str) -> tuple[str | None, str]:
-    """Commande Shopify sans colis, payée dans les 30 jours avant le colis, dont le client a les mêmes mots que le destinataire.
-    Renvoie (commande, raison) : commande seulement si un seul résultat ; sinon la raison de l'échec."""
-    key = _name_key(name)
-    if not key:
-        return None, "nom vide"
-    hits, cands, nameless = [], 0, 0
-    for o in con.execute("SELECT o.name, o.customer FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-30 day') "
-                         "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)", (date, date)):
-        cands += 1
-        ck = _name_key(o["customer"] or "")
-        if not ck:
-            nameless += 1
-        elif key <= ck or ck <= key:
-            hits.append(o["name"])
-    if len(hits) == 1:
-        return hits[0], ""
-    if len(hits) > 1:
-        return None, "plusieurs commandes au même nom"
-    if not cands:
-        return None, "aucune commande sans colis dans les 30 jours avant"
-    if nameless == cands:
-        return None, "les commandes n'ont pas de nom de client"
-    return None, "aucun client ne porte ce nom"
+def _same_person(key: set[str], customer: str) -> bool:
+    ck = _name_key(customer or "")
+    if not ck or not key:
+        return False
+    if key <= ck or ck <= key:
+        return True
+    import difflib                                   # fautes de frappe légères, ordre des mots indifférent
+    return difflib.SequenceMatcher(None, " ".join(sorted(key)), " ".join(sorted(ck))).ratio() >= 0.9
+
+
+def assign_by_name(con) -> dict:
+    """Pour chaque colis nommé et sans commande : cherche, parmi les commandes sans colis payées dans les 60 jours avant lui,
+    celles dont le client porte ce nom, et prend la plus ancienne. Les colis sont traités par date : un client qui a commandé
+    plusieurs fois voit ses colis rangés dans l'ordre de ses commandes."""
+    attached, why = 0, {}
+    parcels = [dict(r) for r in con.execute(
+        "SELECT s.id, s.date, s.recipient FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
+        "WHERE o.name IS NULL AND s.date IS NOT NULL AND COALESCE(s.recipient,'')<>'' ORDER BY s.date, s.id")]
+    for p in parcels:
+        key = _name_key(p["recipient"])
+        cands = [dict(r) for r in con.execute(
+            "SELECT o.name, o.customer, o.paid_date FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-60 day') "
+            "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name) ORDER BY o.paid_date, o.id", (p["date"], p["date"]))]
+        hits = [c for c in cands if _same_person(key, c["customer"])]
+        if hits:
+            con.execute("UPDATE shipments SET order_name=? WHERE id=?", (hits[0]["name"], p["id"]))
+            attached += 1
+            continue
+        reason = ("aucune commande sans colis dans les 60 jours avant" if not cands else
+                  "les commandes n'ont pas de nom de client" if not any((c["customer"] or "").strip() for c in cands) else
+                  "aucun client ne porte ce nom")
+        why[reason] = why.get(reason, 0) + 1
+    return {"attached": attached, "why": why}
 
 
 def import_laposte_list(con, items: list[dict]) -> dict:
@@ -362,13 +371,10 @@ def import_laposte_list(con, items: list[dict]) -> dict:
                 sid = con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice,lp_order,recipient) VALUES(?,?,?,?,?,?,?,?,?,?)",
                                   (ref, None, it["date"], it["carrier"] + " (La Poste)", it["weight_g"], it["cost_cents"], "La Poste liste", "", it["lp_order"], it["name"])).lastrowid
                 r["created"] += 1
-        order, why = _order_for_name(con, it["name"], it["date"])
-        if order:
-            con.execute("UPDATE shipments SET order_name=? WHERE id=?", (order, sid))
-            r["attached"] += 1
-        else:
-            r["named_only"] += 1
-            r["why"][why] = r["why"].get(why, 0) + 1
+        r["named_only"] += 1
+    res = assign_by_name(con)
+    r["attached"], r["why"] = res["attached"], res["why"]
+    r["named_only"] = sum(res["why"].values())
     return r
 
 

@@ -569,6 +569,11 @@ def test_product_matching():
     assert cat.match("Pinces courbées")["name"] == "Pince courbée"
     assert cat.match("Spatule en inox 30 cm")["name"] == "Spatule"
     assert cat.suggest("Kit pince coudée")["name"] == "Pince courbée"
+    assert cat.match("Ciseaux Aquascaping")["name"] == "Ciseaux ondulés" and cat.match("Pince Aquascaping")["name"] == "Pince courbée"
+    assert cat.match("Spatule Aquarium")["name"] == "Spatule"
+    assert cat.match("[Mousse de java] Taxiphyllum barbieri 'Bogor'")["name"] == "Taxiphyllum barbieri Bogor"
+    assert cat.match("Taxiphyllum Taïwan Moss")["name"] == "Taxiphyllum Taiwan Moss"
+    assert abs(products.unit_cost_cents(cat.match("Micranthemum Umbrosum")) - 90) < 1e-6
     assert cat.match("Article totalement inconnu") is None
 
 

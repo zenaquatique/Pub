@@ -49,6 +49,14 @@ SEED_V2 = [
     ("Microsorium pteropus", "microsorium pteroptus", 2, 3.46, 0, 3.99),
     ("Microsorium pteropus Trident", "microsorium pteroptus trident", 3, 3.46, 0, 3.99),
 ]
+SEED_V5 = [
+    ("Taxiphyllum barbieri Bogor", "mousse de java taxiphyllum barbieri bogor, taxiphyllum barbieri 'bogor'", 2, 2.70, 0, 3.99),
+    ("Taxiphyllum Taiwan Moss", "taxiphyllum taiwan moss, taiwan moss", 2, 2.70, 0, 3.99),
+    ("Micranthemum umbrosum", "micranthemum umbrosum", 3, 2.70, 0, 2.99),
+]
+# noms Shopify des outils : (nom du produit du catalogue, alias à ajouter)
+ALIASES_V5 = [("Ciseaux ondulés", "Ciseaux Aquascaping"), ("Pince courbée", "Pince Aquascaping"), ("Spatule", "Spatule Aquarium")]
+
 SEED_V4 = [
     ("Hygrophila difformis", "hygrophila disformis", 4, 1.20, 0, 1.99),
 ]
@@ -80,9 +88,14 @@ def _insert(con, rows):
 def seed(con):
     if not con.execute("SELECT 1 FROM products LIMIT 1").fetchone():
         _insert(con, SEED)
-    for key, rows in (("products_seed_v2", SEED_V2), ("products_seed_v3", SEED_V3), ("products_seed_v4", SEED_V4)):
+    for key, rows in (("products_seed_v2", SEED_V2), ("products_seed_v3", SEED_V3), ("products_seed_v4", SEED_V4), ("products_seed_v5", SEED_V5)):
         if not con.execute("SELECT 1 FROM settings WHERE key=?", (key,)).fetchone():
             _insert(con, rows)
+            if key == "products_seed_v5":
+                for name, alias in ALIASES_V5:
+                    r = con.execute("SELECT aliases FROM products WHERE name=?", (name,)).fetchone()
+                    if r and alias.lower() not in r["aliases"].lower():
+                        con.execute("UPDATE products SET aliases=? WHERE name=?", (", ".join(x for x in (r["aliases"], alias) if x), name))
             con.execute("INSERT INTO settings(key,value) VALUES(?,'1')", (key,))
 
 

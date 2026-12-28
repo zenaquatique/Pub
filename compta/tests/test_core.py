@@ -563,6 +563,7 @@ def test_product_matching():
     assert cat.match("Microsorium pteroptus:")["name"] == "Microsorium pteropus"
     assert cat.match("Microsorium Pteropus Trident")["name"] == "Microsorium pteropus Trident"
     assert abs(products.unit_cost_cents(cat.match("Microsorium pteropus Trident")) - 346 / 3) < 1e-6
+    assert products.unit_cost_cents(cat.match("Mayaca fluviatilis")) == 30 and cat.match("mayaca fuvialtilis")["name"] == "Mayaca fluviatilis"
     assert cat.match("Article totalement inconnu") is None
 
 

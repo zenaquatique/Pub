@@ -49,6 +49,9 @@ SEED_V2 = [
     ("Microsorium pteropus", "microsorium pteroptus", 2, 3.46, 0, 3.99),
     ("Microsorium pteropus Trident", "microsorium pteroptus trident", 3, 3.46, 0, 3.99),
 ]
+SEED_V3 = [
+    ("Mayaca fluviatilis", "mayaca fuvialtilis, mayaca fluvialtilis", 20, None, 0.30, 1.50),
+]
 
 
 def norm(s: str) -> str:
@@ -73,9 +76,10 @@ def _insert(con, rows):
 def seed(con):
     if not con.execute("SELECT 1 FROM products LIMIT 1").fetchone():
         _insert(con, SEED)
-    if not con.execute("SELECT 1 FROM settings WHERE key='products_seed_v2'").fetchone():
-        _insert(con, SEED_V2)
-        con.execute("INSERT INTO settings(key,value) VALUES('products_seed_v2','1')")
+    for key, rows in (("products_seed_v2", SEED_V2), ("products_seed_v3", SEED_V3)):
+        if not con.execute("SELECT 1 FROM settings WHERE key=?", (key,)).fetchone():
+            _insert(con, rows)
+            con.execute("INSERT INTO settings(key,value) VALUES(?,'1')", (key,))
 
 
 class Catalog:

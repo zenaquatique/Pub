@@ -849,3 +849,11 @@ def test_sendcloud_invoice_euro_after_amounts():
          "Mondial Relay Point Relais 0.25-0.5kg (FR) 20% 3,91 € 1 3,91 €\nMontant total 36,76 €\n")
     rows = shipping.parse_sendcloud_invoice(t)
     assert len(rows) == 9 and sum(r["cost_cents"] for r in rows) == 8 * 401 + 469 and rows[0]["date"] == "2026-05-11"      # 3,34 € HT = 4,01 € TTC
+
+
+def test_orders_without_parcel(con):
+    from app import shipping
+    for n, d in (("#9001", "2026-02-03"), ("#9002", "2026-02-10"), ("#9003", "2026-03-01")):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid','X')", (n, n, d, d))
+    con.execute("INSERT INTO shipments(ref,order_name,date,cost_cents) VALUES('z','#9001','2026-02-04',500)")
+    assert [o["name"] for o in shipping.orders_without_parcel(con, "2026-02")] == ["#9002"]

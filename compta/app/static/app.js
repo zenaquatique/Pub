@@ -318,6 +318,8 @@ async function pDepot(el) {
     <div class="card"><h2>Vérifier ce qui est importé</h2><div class="row">${monthPicker("vm")}</div></div>
     <div class="card"><h2>Frais de port importés, mois par mois</h2><div class="tw" id="vs"></div>
       <p class="mut" style="font-size:.85rem">« Sans colis » = commandes du mois qui n'ont pas encore leur coût de port. Quand il vaut 0, Santé affiche « colis » pour ce mois.</p></div>
+    <div class="card"><h2>Commandes sans frais de port rattachés (mois choisi ci-dessus)</h2><div class="tw" id="vx"></div>
+      <p class="mut" style="font-size:.85rem">Ce sont les commandes qui n'ont encore aucun colis. Cherche leur colis dans tes factures ou ta liste Sendcloud / La Poste : une commande remise en main propre n'en a pas, c'est normal.</p></div>
     <div class="card"><h2>Commandes Shopify</h2><div class="tw" id="vo"></div></div>
     <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
   const showOrders = guard(async () => {
@@ -336,7 +338,13 @@ async function pDepot(el) {
       rows.map(m => `<tr><td>${MOIS[+m.month.slice(5) - 1] || m.month} ${m.month.slice(0, 4)}</td><td class="n">${m.parcels}</td><td class="n">${eur(m.cost_cents)}</td><td class="n">${m.assigned}</td><td class="n">${m.unassigned || ""}</td><td class="n">${m.orders}</td><td class="n ${m.orders_missing ? "neg" : "pos"}">${m.orders ? m.orders_missing : ""}</td></tr>`).join("") + "</table>"
       : '<p class="mut">Aucun colis importé pour l\'instant.</p>';
   });
-  $("#vm").onchange = showOrders; showOrders(); showShip();
+  const showMissing = guard(async () => {
+    const rows = await api("/shipping/missing?month=" + $("#vm").value);
+    $("#vx").innerHTML = rows.length ? `<p><b>${rows.length}</b> commande(s) sans colis</p><table><tr><th>Commande</th><th>Date</th><th>Client</th><th class="n">Total</th><th class="n">Port payé</th></tr>` +
+      rows.map(o => `<tr><td>${esc(o.name)}</td><td>${dfr(o.paid_date)}</td><td>${esc(o.customer || "—")}</td><td class="n">${eur(o.gross_cents)}</td><td class="n">${eur(o.shipping_cents || 0)}</td></tr>`).join("") + "</table>"
+      : '<p class="pos">Toutes les commandes de ce mois ont leur colis.</p>';
+  });
+  $("#vm").onchange = () => { showOrders(); showMissing(); }; showOrders(); showShip(); showMissing();
   const files = id => { const fs = [...$("#" + id + "f").files]; if (!fs.length) { toast("Choisis un ou plusieurs fichiers"); return null; } return fs; };
   const busy = async (id, fn) => { $("#" + id + "b").disabled = true; try { await fn(); $("#" + id + "f").value = ""; } finally { $("#" + id + "b").disabled = false; } };
   const ok = t => `<div class="alert info">${t}</div>`, ko = t => `<div class="alert danger">${t}</div>`;

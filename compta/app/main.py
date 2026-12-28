@@ -539,6 +539,15 @@ async def shipping_import(files: list[UploadFile] = File(...), uid: int = Auth):
     return res
 
 
+@app.get("/api/shipping/missing")
+def shipping_missing(month: str, uid: int = Auth):
+    import re
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(400, "Mois invalide (AAAA-MM)")
+    with db.db() as con:
+        return shipping.orders_without_parcel(con, month)
+
+
 @app.get("/api/shipping/summary")
 def shipping_summary(uid: int = Auth):
     with db.db() as con:

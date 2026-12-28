@@ -557,3 +557,14 @@ def summary(con) -> list[dict]:
                          "SUM(NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)) AS miss FROM orders o WHERE o.paid_date IS NOT NULL GROUP BY m"):
         x = get(r["m"]); x["orders"] = r["n"]; x["orders_missing"] = r["miss"] or 0
     return [months[k] for k in sorted(months)]
+
+
+def orders_without_parcel(con, month: str) -> list[dict]:
+    """Commandes payées du mois qui n'ont encore aucun colis rattaché."""
+    from . import fiscal
+    y, m = int(month[:4]), int(month[5:7])
+    a, b = fiscal.month_range(y, m)
+    return [dict(r) for r in con.execute(
+        "SELECT o.name, o.paid_date, o.customer, o.gross_cents, o.shipping_cents FROM orders o "
+        "WHERE o.paid_date>=? AND o.paid_date<? AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name) "
+        "ORDER BY o.paid_date, o.name", (a.isoformat(), b.isoformat()))]

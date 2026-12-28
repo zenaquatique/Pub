@@ -53,6 +53,10 @@ def month_profit(con, year: int, month: int) -> dict:
     orders = [dict(r) for r in con.execute("SELECT * FROM orders WHERE paid_date>=? AND paid_date<? ORDER BY paid_date DESC, id DESC", rng)]
     ship, ship_src = ship_cost_per_order(con)
     real_ship = {r[0]: r[1] for r in con.execute("SELECT order_name, SUM(cost_cents) FROM shipments WHERE order_name IS NOT NULL GROUP BY order_name")}
+    try:
+        pack = round(float(st.get("packaging_per_order") or 0) * 100)
+    except ValueError:
+        pack = 0
     pub_month = fiscal._sum(con, "SELECT SUM(-amount_cents) FROM transactions WHERE kind='depense' AND category='Publicite' "
                                  "AND date>=? AND date<?", rng)
     n_month = orders_in_month(con, f"{year}-{month:02d}")
@@ -80,12 +84,12 @@ def month_profit(con, year: int, month: int) -> dict:
         revenue = o["gross_cents"] - o["refunded_cents"]
         card = round(revenue * fee_pct) + fee_fix
         urssaf, tax = round(revenue * urssaf_rate), round(revenue * tax_rate)
-        o_ship = real_ship.get(o["name"], ship)
+        o_ship = real_ship[o["name"]] + pack if o["name"] in real_ship else ship   # colis réel + carton ; sinon moyenne (déjà avec emballage)
         net = revenue - round(cogs) - card - urssaf - tax - o_ship - pub_each
         out.append({"id": o["id"], "name": o["name"], "date": o["paid_date"], "customer": o["customer"],
                     "revenue_cents": revenue, "shipping_paid_cents": o["shipping_cents"], "discount_cents": o["discount_cents"],
                     "cogs_cents": round(cogs), "card_cents": card, "urssaf_cents": urssaf, "tax_cents": tax,
-                    "ship_cents": o_ship, "ship_real": o["name"] in real_ship, "pub_cents": pub_each, "gross_margin_cents": revenue - round(cogs),
+                    "ship_cents": o_ship, "ship_real": o["name"] in real_ship, "pack_cents": pack if o["name"] in real_ship else 0, "pub_cents": pub_each, "gross_margin_cents": revenue - round(cogs),
                     "net_cents": net, "net_pct": round(net / revenue * 100, 1) if revenue > 0 else 0,
                     "lines_missing": missing, "unknown_lines": any(not l["known"] for l in lines), "lines": lines})
     tot = lambda k: sum(x[k] for x in out)

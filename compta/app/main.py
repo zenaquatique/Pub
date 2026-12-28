@@ -651,7 +651,7 @@ def put_settings(body: dict, uid: int = Auth):
                     raise HTTPException(400, "Date ACRE : AAAA-MM-JJ (ou vide)")
             elif k == "cash_balance_date":
                 pass
-            elif k in ("cash_balance", "ship_cost_per_order"):
+            elif k in ("cash_balance", "ship_cost_per_order", "packaging_per_order"):
                 try:
                     if v != "":
                         float(v)

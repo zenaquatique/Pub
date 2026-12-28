@@ -196,7 +196,7 @@ async function pRent(el) {
         <tr><td>− Frais de carte (estimés)</td><td class="n">${eur(o.card_cents)}</td></tr>
         <tr><td>− URSSAF</td><td class="n">${eur(o.urssaf_cents)}</td></tr>
         <tr><td>− Provision impôt</td><td class="n">${eur(o.tax_cents)}</td></tr>
-        <tr><td>− Envoi ${o.ship_real ? "(coût réel du colis)" : "+ emballage (moyenne)"}</td><td class="n">${eur(o.ship_cents)}</td></tr>
+        <tr><td>− Envoi ${o.ship_real ? `(coût réel du colis ${eur(o.ship_cents - o.pack_cents)} + carton ${eur(o.pack_cents)})` : "+ emballage (moyenne)"}</td><td class="n">${eur(o.ship_cents)}</td></tr>
         <tr><td>− Part de publicité</td><td class="n">${eur(o.pub_cents)}</td></tr>
         <tr><th>= Bénéfice net de la commande</th><th class="n ${cls(o.net_cents)}">${eur(o.net_cents)} (${o.net_pct} %)</th></tr></table></td></tr>`).join("");
   const opts = sel => `<option value="">— choisir le produit du catalogue —</option>` + prods.map(p => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
@@ -380,7 +380,7 @@ const LAB = {cotisation_rate: "Cotisations sociales (% du CA)", cfp_rate: "Forma
   liberatoire_enabled: "Versement libératoire (1 = oui, 0 = non)", liberatoire_rate: "Taux libératoire (%)", abattement: "Abattement BIC (%)",
   plafond_ca: "Plafond CA micro-BIC (€)", seuil_tva: "Seuil franchise TVA (€)", seuil_tva_majore: "Seuil TVA majoré (€)",
   count_shopify_adjustments: "Ajustements Shopify comptés en charge (1 = oui, 0 = non : déjà dans le CA)", card_fee_pct: "Frais de carte estimés (% du CA)", card_fee_fixed: "Frais de carte fixes (€ par commande)",
-  acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)"};
+  acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)", packaging_per_order: "Carton + emballage par commande (€, ajouté au coût réel du colis)", ship_cost_per_order: "Envoi moyen par commande (€, vide = calculé) — sert si le colis réel n'est pas importé"};
 async function pSet(el) {
   const s = await api("/settings"), rules = await api("/rules");
   el.innerHTML = `<div class="card"><h2>Taux et seuils</h2><p class="mut">À vérifier chaque année sur autoentrepreneur.urssaf.fr (valeurs par défaut : vente de marchandises).</p>

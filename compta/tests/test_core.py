@@ -626,7 +626,7 @@ def test_shipping_import_and_profit(con):
     assert shipping.import_rows(con, rows, "csv")["added"] == 0     # pas de doublon
     p = profit.month_profit(con, 2026, 12)
     o = next(x for x in p["orders"] if x["name"] == "#1977")
-    assert o["ship_cents"] == 420 and o["ship_real"] is True
+    assert o["ship_cents"] == 420 + 173 and o["ship_real"] is True and o["pack_cents"] == 173
     v = shipping.month_view(con, "2026-12")
     assert v["cost_cents"] == 420 + 790 + 310
     assert shipping.parse_pdf_text("Commande #1977 Mondial Relay 0,575 kg 04/12/2026 4,20 €")[0]["cost_cents"] == 420

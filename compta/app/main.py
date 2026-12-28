@@ -463,6 +463,36 @@ def save_product(p: ProductIn, uid: int = Auth):
     return {"ok": True}
 
 
+class LinkIn(BaseModel):
+    title: str
+    product_id: int
+
+
+@app.post("/api/products/link")
+def link_product(b: LinkIn, uid: int = Auth):
+    """Rattache un titre Shopify inconnu à un produit existant (ajout d'un alias)."""
+    with db.db() as con:
+        p = con.execute("SELECT aliases FROM products WHERE id=?", (b.product_id,)).fetchone()
+        if not p:
+            raise HTTPException(404, "Produit introuvable")
+        al = [a.strip() for a in (p["aliases"] or "").split(",") if a.strip()]
+        if b.title.strip() not in al:
+            al.append(b.title.strip().replace(",", " "))
+        con.execute("UPDATE products SET aliases=? WHERE id=?", (", ".join(al), b.product_id))
+    return {"ok": True}
+
+
+class CostIn(BaseModel):
+    unit_cost: float
+
+
+@app.post("/api/products/{pid}/cost")
+def set_product_cost(pid: int, b: CostIn, uid: int = Auth):
+    with db.db() as con:
+        con.execute("UPDATE products SET pot_cost_cents=NULL, unit_cost_cents=? WHERE id=?", (round(b.unit_cost * 100), pid))
+    return {"ok": True}
+
+
 @app.delete("/api/products/{pid}")
 def delete_product(pid: int, uid: int = Auth):
     with db.db() as con:

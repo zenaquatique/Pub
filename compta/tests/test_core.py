@@ -564,6 +564,11 @@ def test_product_matching():
     assert cat.match("Microsorium Pteropus Trident")["name"] == "Microsorium pteropus Trident"
     assert abs(products.unit_cost_cents(cat.match("Microsorium pteropus Trident")) - 346 / 3) < 1e-6
     assert products.unit_cost_cents(cat.match("Mayaca fluviatilis")) == 30 and cat.match("mayaca fuvialtilis")["name"] == "Mayaca fluviatilis"
+    assert cat.match("Hygrophila disformis")["name"] == "Hygrophila difformis"
+    assert cat.match("Ciseaux ondulés inox")["name"] == "Ciseaux ondulés"      # mots du produit dans le titre, pluriels
+    assert cat.match("Pinces courbées")["name"] == "Pince courbée"
+    assert cat.match("Spatule en inox 30 cm")["name"] == "Spatule"
+    assert cat.suggest("Kit pince coudée")["name"] == "Pince courbée"
     assert cat.match("Article totalement inconnu") is None
 
 
@@ -582,4 +587,4 @@ def test_order_profitability(con):
     assert p["pub_each_cents"] == 30000 and o["ship_cents"] == 10000      # 600 € / 2 commandes ; 200 € / 2 commandes
     assert o["net_cents"] == 3290 - 914 - o["card_cents"] - o["urssaf_cents"] - o["tax_cents"] - 10000 - 30000
     other = next(x for x in p["orders"] if x["name"] == "#1978")
-    assert other["unknown_lines"] and p["unknown_titles"][0]["title"] == "Plante Inconnue"
+    assert other["unknown_lines"] and p["unknown_titles"][0]["title"] == "Plante Inconnue" and p["unknown_titles"][0]["pid"] is None

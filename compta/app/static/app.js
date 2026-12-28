@@ -268,7 +268,13 @@ async function pRent(el) {
         <tr><td>− Envoi + emballage (moyenne)</td><td class="n">${eur(o.ship_cents)}</td></tr>
         <tr><td>− Part de publicité</td><td class="n">${eur(o.pub_cents)}</td></tr>
         <tr><th>= Bénéfice net de la commande</th><th class="n ${cls(o.net_cents)}">${eur(o.net_cents)} (${o.net_pct} %)</th></tr></table></td></tr>`).join("");
-  const unk = r.unknown_titles.map(u => `<tr><td>${esc(u.title)}</td><td class="n">${u.qty}</td><td><input data-uc="${esc(u.title)}" placeholder="Coût unité €" size="8" inputmode="decimal"></td><td><button class="sec" data-ua="${esc(u.title)}">Ajouter</button></td></tr>`).join("");
+  const opts = sel => `<option value="">— choisir le produit du catalogue —</option>` + prods.map(p => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  const unk = r.unknown_titles.map(u => u.pid
+    ? `<tr><td>${esc(u.title)}<br><span class="mut">reconnu comme « ${esc(prods.find(p => p.id === u.pid)?.name || "")} » mais sans coût</span></td><td class="n">${u.qty}</td>
+        <td><input data-cc="${u.pid}" placeholder="Coût unité €" size="8" inputmode="decimal"> <button class="sec" data-cs="${u.pid}">Enregistrer</button></td></tr>`
+    : `<tr><td>${esc(u.title)}</td><td class="n">${u.qty}</td>
+        <td><select data-ls="${esc(u.title)}">${opts(u.sug)}</select> <button class="sec" data-lb="${esc(u.title)}">Lier</button><br>
+        <span class="mut">ou nouveau produit :</span> <input data-uc="${esc(u.title)}" placeholder="Coût unité €" size="8" inputmode="decimal"> <button class="sec" data-ua="${esc(u.title)}">Créer</button></td></tr>`).join("");
   el.innerHTML = `<div class="card"><div class="row"><input type="month" id="rm" value="${r.month}" style="max-width:11rem">
       <span class="mut">${r.count} commande(s). Touche une commande pour voir le détail.</span></div></div>
     <div class="grid">
@@ -279,7 +285,7 @@ async function pRent(el) {
     ${r.no_lines ? `<div class="alert warn">${r.no_lines} commande(s) sans détail d'articles : leur coût produit n'est pas compté. Réimporte l'export « Toutes les commandes » (Ventes Shopify) pour les compléter.</div>` : ""}
     <div class="card"><h2>Commandes</h2><div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${rows || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
       <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi et emballage moyens (${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></div>
-    ${unk ? `<div class="card"><h2>Produits sans coût</h2><p class="mut">Ces articles n'ont pas de prix d'achat : leur coût est compté à 0 €. Saisis-le pour fiabiliser le calcul.</p><div class="tw"><table><tr><th>Article</th><th class="n">Qté</th><th>Coût d'une unité</th><th></th></tr>${unk}</table></div></div>` : ""}
+    ${unk ? `<div class="card"><h2>Articles non reconnus</h2><p class="mut">Ces noms Shopify ne correspondent à aucun produit de ton catalogue, ou n'ont pas de coût : ils sont comptés à 0 €. Lie-les au bon produit (le nom Shopify devient un alias) ou crée un produit.</p><div class="tw"><table><tr><th>Article Shopify</th><th class="n">Qté</th><th>Action</th></tr>${unk}</table></div></div>` : ""}
     <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
       <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
       ${prods.map(p => `<tr data-p="${p.id}"><td><input data-f="name" value="${esc(p.name)}" size="22"><br><input data-f="aliases" value="${esc(p.aliases)}" size="22" placeholder="autres noms Shopify, séparés par des virgules" class="mut"></td>
@@ -299,6 +305,14 @@ async function pRent(el) {
     const t = b.dataset.ua, v = num(el.querySelector(`[data-uc="${CSS.escape(t)}"]`).value);
     if (v == null) return toast("Saisis un coût");
     await api("/products", {method: "POST", json: {name: t, units_per_pot: 1, unit_cost: v}}); toast("Ajouté"); pRent(el); }));
+  el.querySelectorAll("[data-lb]").forEach(b => b.onclick = guard(async () => {
+    const t = b.dataset.lb, id = parseInt(el.querySelector(`[data-ls="${CSS.escape(t)}"]`).value);
+    if (!id) return toast("Choisis le produit");
+    await api("/products/link", {method: "POST", json: {title: t, product_id: id}}); toast("Lié"); pRent(el); }));
+  el.querySelectorAll("[data-cs]").forEach(b => b.onclick = guard(async () => {
+    const v = num(el.querySelector(`[data-cc="${b.dataset.cs}"]`).value);
+    if (v == null) return toast("Saisis un coût");
+    await api(`/products/${b.dataset.cs}/cost`, {method: "POST", json: {unit_cost: v}}); toast("Enregistré"); pRent(el); }));
   el.querySelectorAll("[data-sp]").forEach(b => b.onclick = guard(async () => {
     const tr = b.closest("tr"), f = k => tr.querySelector(`[data-f="${k}"]`).value;
     await api("/products", {method: "POST", json: {name: f("name"), aliases: f("aliases"), units_per_pot: parseInt(f("units")) || 1,

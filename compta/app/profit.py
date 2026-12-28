@@ -59,7 +59,9 @@ def month_profit(con, year: int, month: int) -> dict:
             unit = products.unit_cost_cents(p) if p else 0.0
             known = bool(p) and unit > 0
             if not known:
-                unknown[ln["title"]] = unknown.get(ln["title"], 0) + ln["qty"]
+                u = unknown.setdefault(ln["title"], {"qty": 0, "pid": p["id"] if p else None,
+                                                     "sug": (cat.suggest(ln["title"]) or {}).get("id") if not p else None})
+                u["qty"] += ln["qty"]
             cost = unit * ln["qty"]
             cogs += cost
             lines.append({"title": ln["title"], "qty": ln["qty"], "price_cents": ln["price_cents"],
@@ -83,4 +85,4 @@ def month_profit(con, year: int, month: int) -> dict:
             "loss_count": sum(1 for x in out if x["net_cents"] < 0),
             "ship_cost_cents": ship, "orders_month": n_month, "ship_source": ship_src, "pub_month_cents": pub_month, "pub_each_cents": pub_each,
             "no_lines": sum(1 for x in out if x["lines_missing"]),
-            "unknown_titles": [{"title": t, "qty": q} for t, q in sorted(unknown.items(), key=lambda kv: -kv[1])]}
+            "unknown_titles": [{"title": t, **u} for t, u in sorted(unknown.items(), key=lambda kv: -kv[1]["qty"])]}

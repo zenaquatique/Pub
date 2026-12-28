@@ -49,6 +49,10 @@ SEED_V2 = [
     ("Microsorium pteropus", "microsorium pteroptus", 2, 3.46, 0, 3.99),
     ("Microsorium pteropus Trident", "microsorium pteroptus trident", 3, 3.46, 0, 3.99),
 ]
+SEED_V4 = [
+    ("Hygrophila difformis", "hygrophila disformis", 4, 1.20, 0, 1.99),
+]
+
 SEED_V3 = [
     ("Mayaca fluviatilis", "mayaca fuvialtilis, mayaca fluvialtilis", 20, None, 0.30, 1.50),
 ]
@@ -76,10 +80,22 @@ def _insert(con, rows):
 def seed(con):
     if not con.execute("SELECT 1 FROM products LIMIT 1").fetchone():
         _insert(con, SEED)
-    for key, rows in (("products_seed_v2", SEED_V2), ("products_seed_v3", SEED_V3)):
+    for key, rows in (("products_seed_v2", SEED_V2), ("products_seed_v3", SEED_V3), ("products_seed_v4", SEED_V4)):
         if not con.execute("SELECT 1 FROM settings WHERE key=?", (key,)).fetchone():
             _insert(con, rows)
             con.execute("INSERT INTO settings(key,value) VALUES(?,'1')", (key,))
+
+
+STOP = {"de", "du", "la", "le", "les", "des", "un", "une", "a", "et", "en", "pour", "avec", "au", "aux", "cm", "ml", "l", "pot", "plante", "plantes"}
+
+
+def tokens(s: str) -> set[str]:
+    out = set()
+    for t in norm(s).replace("/", " ").split():
+        if t in STOP:
+            continue
+        out.add(t[:-1] if len(t) > 3 and t[-1] in "sx" else t)      # pluriels : ciseaux/ciseau, pinces/pince
+    return out
 
 
 class Catalog:
@@ -105,10 +121,27 @@ class Catalog:
             hits = [(len(k), p) for k, p in self.items if len(k) >= 5 and re.search(rf"(^| ){re.escape(k)}( |$)", c)]
             if hits:
                 return max(hits, key=lambda h: h[0])[1]
-        best, score = None, 0.0               # 3) fautes de frappe
+        tt = [tokens(c) for c in cands]       # 3) tous les mots du produit sont dans le titre (pluriels, ordre libre)
+        hits = [(len(kt), p) for k, p in self.items for kt in [tokens(k)] if kt and any(kt <= x for x in tt)
+                and any(len(w) >= 4 for w in kt)]
+        if hits:
+            return max(hits, key=lambda h: h[0])[1]
+        best, score = None, 0.0               # 4) fautes de frappe
         for c in cands:
             for k, p in self.items:
                 r = difflib.SequenceMatcher(None, c, k).ratio()
                 if r > score:
                     best, score = p, r
         return best if score >= 0.86 else None
+
+    def suggest(self, title: str):
+        """Produit le plus proche (sans seuil), pour préremplir la liaison manuelle."""
+        t = tokens(title)
+        best, score = None, 0.0
+        for k, p in self.items:
+            kt = tokens(k)
+            r = max(difflib.SequenceMatcher(None, norm(title), k).ratio(),
+                    (len(t & kt) / len(t | kt)) if t | kt else 0)
+            if r > score:
+                best, score = p, r
+        return best if score >= 0.35 else None

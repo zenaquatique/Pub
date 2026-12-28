@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sauvegarde quotidienne : base SQLite (cohérente) + justificatifs + bilans. Garde 30 jours.
-# Cron : 0 4 * * * /opt/compta/backup.sh
+# Cron : 0 4 * * * /opt/pub/compta/backup.sh
 set -euo pipefail
 cd "$(dirname "$0")"
 OUT="${BACKUP_DIR:-$HOME/backups-compta}"; mkdir -p "$OUT"

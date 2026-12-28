@@ -25,3 +25,11 @@ DATA_DIR=./data COOKIE_SECURE=0 .venv/bin/python create_user.py
 DATA_DIR=./data COOKIE_SECURE=0 .venv/bin/uvicorn app.main:app --reload
 ```
 Déploiement : voir [DEPLOY.md](DEPLOY.md).
+
+## Onglets de l'application
+
+- **Dépôt** : tous les envois de fichiers au même endroit (relevés de compte, ventes Shopify, frais de port Sendcloud/PDF, justificatifs), avec en bas la vérification des commandes et versements importés.
+- **Mois / Trésorerie / URSSAF** : chiffres du mois, budget par enveloppe en % du CA, cotisations.
+- **Rentabilité** : bénéfice de chaque commande (coût des produits, coût réel du colis + carton, pub, URSSAF…), catalogue de coûts produits, ajout manuel d'un colis.
+- **Santé** : ratios mensuels et annuels comparés aux repères e-commerce.
+- **Banque / Justificatifs** : classer les opérations, corriger les justificatifs déjà lus.

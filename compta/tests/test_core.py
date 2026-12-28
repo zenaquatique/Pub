@@ -840,3 +840,12 @@ def test_sendcloud_chrono_lines_and_export(con):
     assert x["linked"] == 1 and con.execute("SELECT cost_cents FROM shipments WHERE order_name='#8201'").fetchone()[0] == 480
     y = shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text.replace("#8201", "#8201").replace("1,2026", "9,2026")))
     assert y["already"] == 1
+
+
+def test_sendcloud_invoice_euro_after_amounts():
+    from app import shipping
+    t = ("Numéro(s) de facture 3-26-FR0000009\nPériode de facturation: 11-05-2026 - 11-05-2026\n"
+         "Mondial Relay Locker Delivery 0-0.25kg (FR) 20% 3,34 € 8 26,72 €\n"
+         "Mondial Relay Point Relais 0.25-0.5kg (FR) 20% 3,91 € 1 3,91 €\nMontant total 36,76 €\n")
+    rows = shipping.parse_sendcloud_invoice(t)
+    assert len(rows) == 9 and sum(r["cost_cents"] for r in rows) == 8 * 401 + 469 and rows[0]["date"] == "2026-05-11"      # 3,34 € HT = 4,01 € TTC

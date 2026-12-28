@@ -194,7 +194,7 @@ def parse_sendcloud_invoice(text: str) -> list[dict]:
     num = lambda x: float(x.replace("\u202f", "").replace("\xa0", "").replace(" ", "").replace(",", "."))
     out = []
     for ln in text.splitlines():
-        m = re.match(r"^\s*(.+?)\s+(\d+(?:[.,]\d+)?)\s*%\s+€\s*([\d\s.,]+?)\s+(\d+)\s+€\s*([\d\s.,]+?)\s*$", ln)
+        m = re.match(r"^\s*(.+?)\s+(\d+(?:[.,]\d+)?)\s*%\s+€?\s*(\d[\d.,]*)\s*€?\s+(\d+)\s+€?\s*(\d[\d.,]*)\s*€?\s*$", ln)     # « € 3,25 4 € 13,00 » ou « 3,34 € 8 26,72 € »
         if not m or re.search(r"v[ée]rifi|compte bancaire|bank account", m.group(1), re.I):
             continue
         label, tva, unit, qty = m.group(1), num(m.group(2)), num(m.group(3)), int(m.group(4))

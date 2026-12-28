@@ -52,6 +52,7 @@ def month_profit(con, year: int, month: int) -> dict:
     fee_pct, fee_fix = float(st["card_fee_pct"]) / 100, round(float(st["card_fee_fixed"]) * 100)
     orders = [dict(r) for r in con.execute("SELECT * FROM orders WHERE paid_date>=? AND paid_date<? ORDER BY paid_date DESC, id DESC", rng)]
     ship, ship_src = ship_cost_per_order(con)
+    real_ship = {r[0]: r[1] for r in con.execute("SELECT order_name, SUM(cost_cents) FROM shipments WHERE order_name IS NOT NULL GROUP BY order_name")}
     pub_month = fiscal._sum(con, "SELECT SUM(-amount_cents) FROM transactions WHERE kind='depense' AND category='Publicite' "
                                  "AND date>=? AND date<?", rng)
     n_month = orders_in_month(con, f"{year}-{month:02d}")
@@ -79,11 +80,12 @@ def month_profit(con, year: int, month: int) -> dict:
         revenue = o["gross_cents"] - o["refunded_cents"]
         card = round(revenue * fee_pct) + fee_fix
         urssaf, tax = round(revenue * urssaf_rate), round(revenue * tax_rate)
-        net = revenue - round(cogs) - card - urssaf - tax - ship - pub_each
+        o_ship = real_ship.get(o["name"], ship)
+        net = revenue - round(cogs) - card - urssaf - tax - o_ship - pub_each
         out.append({"id": o["id"], "name": o["name"], "date": o["paid_date"], "customer": o["customer"],
                     "revenue_cents": revenue, "shipping_paid_cents": o["shipping_cents"], "discount_cents": o["discount_cents"],
                     "cogs_cents": round(cogs), "card_cents": card, "urssaf_cents": urssaf, "tax_cents": tax,
-                    "ship_cents": ship, "pub_cents": pub_each, "gross_margin_cents": revenue - round(cogs),
+                    "ship_cents": o_ship, "ship_real": o["name"] in real_ship, "pub_cents": pub_each, "gross_margin_cents": revenue - round(cogs),
                     "net_cents": net, "net_pct": round(net / revenue * 100, 1) if revenue > 0 else 0,
                     "lines_missing": missing, "unknown_lines": any(not l["known"] for l in lines), "lines": lines})
     tot = lambda k: sum(x[k] for x in out)
@@ -96,5 +98,7 @@ def month_profit(con, year: int, month: int) -> dict:
             "avg_net_cents": round(tot("net_cents") / len(out)) if out else 0,
             "loss_count": sum(1 for x in out if x["net_cents"] < 0),
             "ship_cost_cents": ship, "orders_month": n_month, "ship_source": ship_src, "pub_month_cents": pub_month, "pub_each_cents": pub_each,
+            "ship_real_count": sum(1 for x in out if x["ship_real"]), "ship_paid_cents": tot("shipping_paid_cents"),
+            "ship_real_total_cents": tot("ship_cents"),
             "no_lines": sum(1 for x in out if x["lines_missing"]),
             "unknown_titles": [{"title": t, **u} for t, u in sorted(unknown.items(), key=lambda kv: -kv[1]["qty"])]}

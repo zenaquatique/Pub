@@ -252,7 +252,7 @@ async function pVentes(el) {
 // ---------- Rentabilité par commande ----------
 async function pRent(el) {
   if (!el.dataset.m) el.dataset.m = MONTH;
-  const [r, prods] = await Promise.all([api("/profit?month=" + el.dataset.m), api("/products")]);
+  const [r, prods, sh] = await Promise.all([api("/profit?month=" + el.dataset.m), api("/products"), api("/shipping?month=" + el.dataset.m)]);
   const cls = v => v < 0 ? "neg" : "pos";
   const rows = r.orders.map(o => `<tr class="oc" data-o="${esc(o.id)}" style="cursor:pointer"><td>${dfr(o.date)}</td><td><b>${esc(o.name)}</b> ${o.lines_missing ? '<span class="tag bad">sans articles</span>' : o.unknown_lines ? '<span class="tag bad">coût inconnu</span>' : ""}</td>
       <td class="n">${eur(o.revenue_cents)}</td><td class="n">${eur(o.cogs_cents)}</td><td class="n ${cls(o.net_cents)}"><b>${eur(o.net_cents)}</b></td><td class="n ${cls(o.net_cents)}">${o.net_pct} %</td></tr>
@@ -265,7 +265,7 @@ async function pRent(el) {
         <tr><td>− Frais de carte (estimés)</td><td class="n">${eur(o.card_cents)}</td></tr>
         <tr><td>− URSSAF</td><td class="n">${eur(o.urssaf_cents)}</td></tr>
         <tr><td>− Provision impôt</td><td class="n">${eur(o.tax_cents)}</td></tr>
-        <tr><td>− Envoi + emballage (moyenne)</td><td class="n">${eur(o.ship_cents)}</td></tr>
+        <tr><td>− Envoi ${o.ship_real ? "(coût réel du colis)" : "+ emballage (moyenne)"}</td><td class="n">${eur(o.ship_cents)}</td></tr>
         <tr><td>− Part de publicité</td><td class="n">${eur(o.pub_cents)}</td></tr>
         <tr><th>= Bénéfice net de la commande</th><th class="n ${cls(o.net_cents)}">${eur(o.net_cents)} (${o.net_pct} %)</th></tr></table></td></tr>`).join("");
   const opts = sel => `<option value="">— choisir le produit du catalogue —</option>` + prods.map(p => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
@@ -285,8 +285,15 @@ async function pRent(el) {
       <div class="card kpi"><div class="l">Commandes à perte</div><div class="v ${r.loss_count ? "neg" : "pos"}">${r.loss_count}</div></div></div>
     ${r.no_lines ? `<div class="alert warn">${r.no_lines} commande(s) sans détail d'articles : leur coût produit n'est pas compté. Réimporte l'export « Toutes les commandes » (Ventes Shopify) pour les compléter.</div>` : ""}
     <div class="card"><h2>Commandes</h2><div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${rows || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
-      <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi et emballage moyens (${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></div>
+      <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi (coût réel du colis si importé pour ${r.ship_real_count}/${r.count} commandes, sinon moyenne ${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></div>
     ${unk ? `<div class="card"><h2>Articles non reconnus</h2><p class="mut">Ces noms Shopify ne correspondent à aucun produit de ton catalogue, ou n'ont pas de coût : ils sont comptés à 0 €. Lie-les au bon produit (le nom Shopify devient un alias) ou crée un produit.</p><div class="tw"><table><tr><th>Article Shopify</th><th class="n">Qté</th><th>Action</th></tr>${unk}</table></div></div>` : ""}
+    <div class="card"><h2>Frais de port réels</h2>
+      <p class="mut">Dépose tes factures du transporteur (PDF) ou l'export CSV de tes colis (Sendcloud…) : chaque colis est rattaché à sa commande et remplace la moyenne dans la rentabilité. Sans doublon à la réimportation.</p>
+      <input type="file" id="sf" accept=".pdf,.csv,.txt" multiple> <button class="pri" id="si">Importer</button><div id="sr"></div>
+      ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
+      <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
+      ${sh.unassigned.length ? `<div class="alert warn">${sh.unassigned.length} colis sans commande reconnue (numéro absent ou commande pas encore importée) : ils ne comptent dans aucune commande.</div>` : ""}
+      <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></div>
     <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
       <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
       ${prods.map(p => `<tr data-p="${p.id}"><td><input data-f="name" value="${esc(p.name)}" size="22"><br><input data-f="aliases" value="${esc(p.aliases)}" size="22" placeholder="autres noms Shopify, séparés par des virgules" class="mut"></td>
@@ -321,6 +328,16 @@ async function pRent(el) {
   el.querySelectorAll("[data-dp]").forEach(b => b.onclick = guard(async () => {
     if (!confirm("Supprimer ce produit ?")) return;
     await api("/products/" + b.dataset.dp, {method: "DELETE"}); pRent(el); }));
+  $("#si").onclick = guard(async () => {
+    const fs = $("#sf").files; if (!fs.length) return toast("Choisis un ou plusieurs fichiers");
+    const fd = new FormData(); for (const f of fs) fd.append("files", f);
+    $("#si").disabled = true; try { var res = await api("/shipping/import", {method: "POST", body: fd}); } finally { $("#si").disabled = false; }
+    $("#sr").innerHTML = `<div class="alert ${res.added ? "info" : "warn"}">${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue` : ""}.${res.errors.map(e => "<br>" + esc(e)).join("")}</div>`;
+    if (res.added) setTimeout(() => pRent(el), 2500); });
+  el.querySelectorAll("[data-ds]").forEach(b => b.onclick = guard(async () => { await api("/shipping/" + b.dataset.ds, {method: "DELETE"}); pRent(el); }));
+  $("#mb").onclick = guard(async () => {
+    const c = num($("#mc").value); if (!$("#mo").value || c == null) return toast("N° de commande et coût requis");
+    await api("/shipping/manual", {method: "POST", json: {order: $("#mo").value, cost: c, carrier: $("#mt").value}}); toast("Ajouté"); pRent(el); });
   $("#nb").onclick = guard(async () => {
     await api("/products", {method: "POST", json: {name: $("#np").value, units_per_pot: parseInt($("#nu").value) || 1,
       pot_cost: num($("#npc").value), unit_cost: num($("#nuc").value), price: num($("#npp").value)}}); toast("Ajouté"); pRent(el); });

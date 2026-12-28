@@ -1,4 +1,5 @@
 """API FastAPI + interface web (PWA) servie en statique."""
+import uuid
 import os
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
@@ -9,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import health, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
+from . import health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -503,6 +504,55 @@ def set_product_cost(pid: int, b: CostIn, uid: int = Auth):
 def delete_product(pid: int, uid: int = Auth):
     with db.db() as con:
         con.execute("DELETE FROM products WHERE id=?", (pid,))
+    return {"ok": True}
+
+
+@app.post("/api/shipping/import")
+async def shipping_import(files: list[UploadFile] = File(...), uid: int = Auth):
+    """Factures (PDF) ou exports (CSV) du transporteur : coût réel de chaque colis, rattaché à sa commande."""
+    res = {"parcels": 0, "added": 0, "matched": 0, "unassigned": 0, "total_cents": 0, "errors": []}
+    for f in files[:20]:
+        raw = await f.read(MAX_BANK + 1)
+        if len(raw) > MAX_BANK:
+            res["errors"].append(f"{f.filename} : fichier trop volumineux"); continue
+        try:
+            rows, via = shipping.parse_file(f.filename or "", raw)
+        except ValueError as e:
+            res["errors"].append(f"{f.filename} : {e}"); continue
+        with db.db() as con:
+            r = shipping.import_rows(con, rows, via, (f.filename or "")[:80])
+        for k in ("parcels", "added", "matched", "unassigned", "total_cents"):
+            res[k] += r[k]
+    return res
+
+
+@app.get("/api/shipping")
+def shipping_list(month: str, uid: int = Auth):
+    with db.db() as con:
+        return shipping.month_view(con, month)
+
+
+class ShipIn(BaseModel):
+    order: str
+    cost: float
+    carrier: str = ""
+
+
+@app.post("/api/shipping/manual")
+def shipping_manual(b: ShipIn, uid: int = Auth):
+    o = shipping.norm_order(b.order)
+    if not o or b.cost <= 0:
+        raise HTTPException(400, "Numéro de commande et coût (> 0) requis.")
+    with db.db() as con:
+        shipping.import_rows(con, [{"order": o, "date": None, "carrier": b.carrier[:40], "weight_g": None,
+                                    "cost_cents": round(b.cost * 100), "ref": f"manuel-{o}-{round(b.cost*100)}-{uuid.uuid4().hex[:6]}"}], "manuel")
+    return {"ok": True}
+
+
+@app.delete("/api/shipping/{sid}")
+def shipping_delete(sid: int, uid: int = Auth):
+    with db.db() as con:
+        con.execute("DELETE FROM shipments WHERE id=?", (sid,))
     return {"ok": True}
 
 

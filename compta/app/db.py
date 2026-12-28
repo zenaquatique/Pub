@@ -59,6 +59,10 @@ CREATE TABLE IF NOT EXISTS products(
 CREATE TABLE IF NOT EXISTS order_lines(
   order_id TEXT NOT NULL, line_no INTEGER NOT NULL, title TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 1,
   price_cents INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(order_id, line_no));
+CREATE TABLE IF NOT EXISTS shipments(
+  id INTEGER PRIMARY KEY, ref TEXT UNIQUE NOT NULL, order_name TEXT, date TEXT, carrier TEXT DEFAULT '',
+  weight_g INTEGER, cost_cents INTEGER NOT NULL, source TEXT DEFAULT '', invoice TEXT DEFAULT '');
+CREATE INDEX IF NOT EXISTS ix_ship_order ON shipments(order_name);
 CREATE TABLE IF NOT EXISTS category_rules(
   id INTEGER PRIMARY KEY, keyword TEXT NOT NULL, category TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'depense');

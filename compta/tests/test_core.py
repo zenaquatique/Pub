@@ -611,3 +611,22 @@ def test_health_ratios(con):
     assert r["basis"] == "acheté" and r["status"]["marketing"] == "good" and r["status"]["gross"] == "good"
     y = health.year_health(con, 2026)
     assert y["total"]["ca_cents"] == 100000 and y["months"][0]["month"] == "2026-12"
+
+
+def test_shipping_import_and_profit(con):
+    from app import shipping, profit
+    csv_ = ("Numero de commande;Transporteur;Poids;Prix;Date\n#1977;Mondial Relay;0,575;4,20;2026-12-05\n"
+            "1978;Colissimo;1,2 kg;7,90;2026-12-06\n#9999;Mondial Relay;0.3;3,10;2026-12-06\n")
+    rows = shipping.parse_csv(csv_)
+    assert [r["order"] for r in rows] == ["#1977", "#1978", "#9999"] and rows[0]["weight_g"] == 575 and rows[1]["weight_g"] == 1200
+    for i, n in ((1, "#1977"), (2, "#1978")):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,'2026-12-05','2026-12-05',3290,0,'paid','')", (f"s{i}", n))
+    r = shipping.import_rows(con, rows, "csv")
+    assert r["added"] == 3 and r["matched"] == 2 and r["unassigned"] == 1
+    assert shipping.import_rows(con, rows, "csv")["added"] == 0     # pas de doublon
+    p = profit.month_profit(con, 2026, 12)
+    o = next(x for x in p["orders"] if x["name"] == "#1977")
+    assert o["ship_cents"] == 420 and o["ship_real"] is True
+    v = shipping.month_view(con, "2026-12")
+    assert v["cost_cents"] == 420 + 790 + 310
+    assert shipping.parse_pdf_text("Commande #1977 Mondial Relay 0,575 kg 04/12/2026 4,20 €")[0]["cost_cents"] == 420

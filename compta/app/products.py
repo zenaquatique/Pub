@@ -49,6 +49,12 @@ SEED_V2 = [
     ("Microsorium pteropus", "microsorium pteroptus", 2, 3.46, 0, 3.99),
     ("Microsorium pteropus Trident", "microsorium pteroptus trident", 3, 3.46, 0, 3.99),
 ]
+SEED_V6 = [
+    ("Echinodorus bleheri", "echinodorus bleheri", 2, 1.20, 0, 1.99),
+    ("Micranthemum Monte Carlo", "micranthemum monte carlo, monte carlo", 2, 2.70, 0, 2.99),
+    ("Épuisette à crevettes rigide", "epuisette a crevettes rigide, epuisette crevettes", 1, None, 1.79, 7.99),
+]
+
 SEED_V5 = [
     ("Taxiphyllum barbieri Bogor", "mousse de java taxiphyllum barbieri bogor, taxiphyllum barbieri 'bogor'", 2, 2.70, 0, 3.99),
     ("Taxiphyllum Taiwan Moss", "taxiphyllum taiwan moss, taiwan moss", 2, 2.70, 0, 3.99),
@@ -88,7 +94,7 @@ def _insert(con, rows):
 def seed(con):
     if not con.execute("SELECT 1 FROM products LIMIT 1").fetchone():
         _insert(con, SEED)
-    for key, rows in (("products_seed_v2", SEED_V2), ("products_seed_v3", SEED_V3), ("products_seed_v4", SEED_V4), ("products_seed_v5", SEED_V5)):
+    for key, rows in (("products_seed_v2", SEED_V2), ("products_seed_v3", SEED_V3), ("products_seed_v4", SEED_V4), ("products_seed_v5", SEED_V5), ("products_seed_v6", SEED_V6)):
         if not con.execute("SELECT 1 FROM settings WHERE key=?", (key,)).fetchone():
             _insert(con, rows)
             if key == "products_seed_v5":

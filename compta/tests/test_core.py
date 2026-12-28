@@ -574,6 +574,9 @@ def test_product_matching():
     assert cat.match("[Mousse de java] Taxiphyllum barbieri 'Bogor'")["name"] == "Taxiphyllum barbieri Bogor"
     assert cat.match("Taxiphyllum Taïwan Moss")["name"] == "Taxiphyllum Taiwan Moss"
     assert abs(products.unit_cost_cents(cat.match("Micranthemum Umbrosum")) - 90) < 1e-6
+    assert abs(products.unit_cost_cents(cat.match("Echinodorus bleheri")) - 60) < 1e-6
+    assert cat.match("Micranthemum Monte Carlo")["name"] == "Micranthemum Monte Carlo" and cat.match("Micranthemum Umbrosum")["name"] == "Micranthemum umbrosum"
+    assert products.unit_cost_cents(cat.match("Épuisette à Crevettes Rigide")) == 179
     assert cat.match("Article totalement inconnu") is None
 
 

@@ -32,10 +32,19 @@ def month_ratios(con, year: int, month: int) -> dict | None:
     ym = f"{year}-{month:02d}"
     ship_basis = "banque"
     frm = (st.get("ship_real_from") or "").strip()
-    if frm and ym >= frm:                      # expédition d'après les colis réels (Sendcloud) + carton, si importés ce mois-ci
-        row = con.execute("SELECT COALESCE(SUM(s.cost_cents),0), COUNT(DISTINCT s.order_name) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
-                          "WHERE substr(COALESCE(s.date, o.paid_date,''),1,7)=?", (ym,)).fetchone()
-        if row[1]:
+    ship_why = ""
+    if frm and ym >= frm:                      # expédition d'après les colis réels (Sendcloud) + carton, si TOUS les colis du mois sont importés
+        a, b = fiscal.month_range(year, month)
+        n_orders, n_missing = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)),0) "
+            "FROM orders o WHERE o.paid_date>=? AND o.paid_date<?", (a.isoformat(), b.isoformat())).fetchone()
+        if not n_orders:
+            ship_why = "aucune commande importée"
+        elif n_missing:
+            ship_why = f"{n_missing} commande(s) sur {n_orders} sans colis importé"
+        else:
+            row = con.execute("SELECT COALESCE(SUM(s.cost_cents),0), COUNT(DISTINCT s.order_name) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
+                              "WHERE substr(COALESCE(s.date, o.paid_date,''),1,7)=?", (ym,)).fetchone()
             try:
                 pack = round(float(st.get("packaging_per_order") or 0) * 100)
             except ValueError:
@@ -59,7 +68,7 @@ def month_ratios(con, year: int, month: int) -> dict | None:
     levies = s["prelevements_total"]
     net = ca - cogs - by["pub"] - by["logistics"] - by["fixed"] - levies - tax
     pct = lambda v: round(v / ca * 100, 1)
-    r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "ship_basis": ship_basis, "why_not_sold": why, "cogs_cents": cogs,
+    r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "ship_basis": ship_basis, "ship_why": ship_why, "why_not_sold": why, "cogs_cents": cogs,
          "gross_pct": pct(ca - cogs), "marketing_pct": pct(by["pub"]), "logistics_pct": pct(by["logistics"]),
          "fixed_pct": pct(by["fixed"]), "levies_pct": pct(levies + tax), "net_cents": net, "net_pct": pct(net)}
     r["status"] = {"gross": status("gross", r["gross_pct"]), "marketing": status("marketing", r["marketing_pct"]),

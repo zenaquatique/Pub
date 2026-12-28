@@ -653,9 +653,13 @@ def test_health_ship_from_parcels(con):
     con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('h9','2026-12-10','x',-30000,\"Frais d'expedition\",'depense','x')")
     r = health.month_ratios(con, 2026, 12)
     assert r["ship_basis"] == "banque" and r["logistics_pct"] == 30          # pas de colis importé : banque
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('o10','#1901','2026-12-06','2026-12-06',1000,0,'paid','')")
     shipping.import_rows(con, [{"order": "#1900", "date": "2026-12-05", "carrier": "x", "weight_g": None, "cost_cents": 5000, "ref": "a"}], "csv")
     r = health.month_ratios(con, 2026, 12)
-    assert r["ship_basis"] == "colis" and r["logistics_pct"] == 5.2           # 50 € de colis + 1,73 € de carton
+    assert r["ship_basis"] == "banque" and "1 commande(s) sur 2" in r["ship_why"]     # il manque le colis de #1901
+    con.execute("INSERT INTO shipments(ref,order_name,date,cost_cents) VALUES('csv:b','#1901','2026-12-06',0)")   # colis gratuit / annulé : présent
+    r = health.month_ratios(con, 2026, 12)
+    assert r["ship_basis"] == "colis" and r["logistics_pct"] == 5.3           # (50 € de colis + 2 cartons de 1,73 €) / 1 010 € de CA
     con.execute("UPDATE settings SET value='2027-01' WHERE key='ship_real_from'") if con.execute("SELECT 1 FROM settings WHERE key='ship_real_from'").fetchone() else con.execute("INSERT INTO settings(key,value) VALUES('ship_real_from','2027-01')")
     assert health.month_ratios(con, 2026, 12)["ship_basis"] == "banque"       # avant la date de bascule
 

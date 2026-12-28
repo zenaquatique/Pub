@@ -72,7 +72,7 @@ def month_profit(con, year: int, month: int) -> dict:
         for ln in rows:
             p = cat.match(ln["title"])
             unit = products.unit_cost_cents(p) if p else 0.0
-            known = bool(p) and unit > 0
+            known = bool(p) and (unit > 0 or bool(p["cost_confirmed"]))      # 0 € accepté si saisi volontairement (reproduction)
             if not known:
                 u = unknown.setdefault(ln["title"], {"qty": 0, "pid": p["id"] if p else None,
                                                      "sug": (cat.suggest(ln["title"]) or {}).get("id") if not p else None})

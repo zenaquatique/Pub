@@ -463,10 +463,12 @@ def save_product(p: ProductIn, uid: int = Auth):
         raise HTTPException(400, "Nom et unités par pot (≥ 1) requis")
     c = lambda v: round(v * 100) if v is not None else None
     with db.db() as con:
-        con.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents) VALUES(?,?,?,?,?,?) "
+        con.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents,cost_confirmed) VALUES(?,?,?,?,?,?,?) "
                     "ON CONFLICT(name) DO UPDATE SET aliases=excluded.aliases,units_per_pot=excluded.units_per_pot,"
-                    "pot_cost_cents=excluded.pot_cost_cents,unit_cost_cents=excluded.unit_cost_cents,price_cents=excluded.price_cents",
-                    (name, p.aliases.strip(), p.units_per_pot, c(p.pot_cost), c(p.unit_cost) or 0, c(p.price)))
+                    "pot_cost_cents=excluded.pot_cost_cents,unit_cost_cents=excluded.unit_cost_cents,price_cents=excluded.price_cents,"
+                    "cost_confirmed=excluded.cost_confirmed",
+                    (name, p.aliases.strip(), p.units_per_pot, c(p.pot_cost), c(p.unit_cost) or 0, c(p.price),
+                     int(p.pot_cost is not None or p.unit_cost is not None)))
     return {"ok": True}
 
 
@@ -496,7 +498,7 @@ class CostIn(BaseModel):
 @app.post("/api/products/{pid}/cost")
 def set_product_cost(pid: int, b: CostIn, uid: int = Auth):
     with db.db() as con:
-        con.execute("UPDATE products SET pot_cost_cents=NULL, unit_cost_cents=? WHERE id=?", (round(b.unit_cost * 100), pid))
+        con.execute("UPDATE products SET pot_cost_cents=NULL, unit_cost_cents=?, cost_confirmed=1 WHERE id=?", (round(b.unit_cost * 100), pid))
     return {"ok": True}
 
 

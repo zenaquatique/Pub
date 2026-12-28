@@ -658,3 +658,14 @@ def test_health_ship_from_parcels(con):
     assert r["ship_basis"] == "colis" and r["logistics_pct"] == 5.2           # 50 € de colis + 1,73 € de carton
     con.execute("UPDATE settings SET value='2027-01' WHERE key='ship_real_from'") if con.execute("SELECT 1 FROM settings WHERE key='ship_real_from'").fetchone() else con.execute("INSERT INTO settings(key,value) VALUES('ship_real_from','2027-01')")
     assert health.month_ratios(con, 2026, 12)["ship_basis"] == "banque"       # avant la date de bascule
+
+
+def test_zero_cost_product_is_known(con):
+    from app import profit, products
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('z1','#2000','2026-12-05','2026-12-05',1000,0,'paid','')")
+    con.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES('z1',1,'Crevette maison',3,500)")
+    con.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents) VALUES('Crevette maison','',1,NULL,0,500)")
+    assert profit.month_profit(con, 2026, 12)["unknown_titles"]                       # coût vide = inconnu
+    con.execute("UPDATE products SET cost_confirmed=1 WHERE name='Crevette maison'")  # 0 € saisi volontairement (reproduction)
+    p = profit.month_profit(con, 2026, 12)
+    assert not p["unknown_titles"] and p["orders"][0]["cogs_cents"] == 0

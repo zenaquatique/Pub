@@ -189,11 +189,18 @@ def _migrate_orders(con):
             con.execute(f"ALTER TABLE orders ADD COLUMN {c} INTEGER NOT NULL DEFAULT 0")
 
 
+def _migrate_products(con):
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(products)")}
+    if "cost_confirmed" not in cols:   # 1 = coût saisi volontairement (même 0 € : plantes de reproduction)
+        con.execute("ALTER TABLE products ADD COLUMN cost_confirmed INTEGER NOT NULL DEFAULT 0")
+
+
 def init():
     with db() as con:
         con.executescript(SCHEMA)
         _migrate(con)
         _migrate_orders(con)
+        _migrate_products(con)
         from . import products
         products.seed(con)
         if not con.execute("SELECT 1 FROM category_rules LIMIT 1").fetchone():

@@ -86,20 +86,21 @@ def parse_csv(text: str) -> list[dict]:
 
 
 def parse_pdf_text(text: str) -> list[dict]:
-    """Secours sans IA : une ligne qui contient un numéro de commande et un montant = un colis."""
+    """Secours sans IA : une ligne qui contient un numéro de commande et un montant = un colis (les crédits d'annulation, négatifs, sont gardés)."""
     out = []
     for n, ln in enumerate(text.splitlines()):
         m = re.search(r"#\s?(\d{3,7})\b", ln) or re.search(r"(?:commande|order)[^\d]{0,20}(\d{3,7})\b", ln, re.I)
-        amounts = re.findall(r"(\d+[.,]\d{2})\s*(?:€|eur)?", ln, re.I)
+        amounts = re.findall(r"(?<![\w.,/-])(-?\d+[.,]\d{2})(?!\d)\s*(?:€|eur)?", ln, re.I)
         if not m or not amounts:
             continue
         price = bank.parse_amount(amounts[-1])
         if not price:
             continue
         dm = re.search(r"\b(\d{2}[/.\-]\d{2}[/.\-]\d{4})\b", ln)
+        im = re.search(r"\b(\d{4}-\d{2}-\d{2})\b", ln)
         wm = re.search(r"(\d+(?:[.,]\d+)?)\s*(kg|g)\b", ln, re.I)
         carrier = next((c for c in CARRIERS if c in ln.lower()), "")
-        d = bank.parse_date(dm.group(1).replace(".", "/").replace("-", "/")) if dm else None
+        d = (im.group(1) if im else bank.parse_date(dm.group(1).replace(".", "/").replace("-", "/")) if dm else None)
         w = _weight_g(wm.group(0)) if wm else None
         out.append({"order": f"#{m.group(1)}", "date": d, "carrier": carrier, "weight_g": w, "cost_cents": price,
                     "ref": _ref(m.group(1), d, price, w, n)})

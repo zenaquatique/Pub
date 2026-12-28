@@ -768,3 +768,13 @@ def test_suggest_orders(con):
     sg = shipping.suggest_orders(con, "Jeanne Lefevre", "2026-05-06")      # nom du destinataire un peu différent de celui du client
     assert sg and sg[0]["name"] == "#7001"
     assert shipping.suggest_orders(con, "Zoé Inconnue", "2026-05-06") == []
+
+
+def test_pdf_text_sendcloud_lines():
+    from app import shipping
+    t = ("Mondial Relay Point Relais 0-0.25kg 2026-08-19 70204534 3.44 Shipments #1822\n"
+         "Mondial Relay Locker Delivery 7-10kg 2026-08-24 70449938 12.34 Shipments #1825\n"
+         "Crédit requis pour le colis 2026-08-24 70449938 -12.34 Shipments cancelled #1825\n"
+         "Total 3.44\n")
+    rows = shipping.parse_pdf_text(t)
+    assert [(r["order"], r["cost_cents"], r["date"]) for r in rows] == [("#1822", 344, "2026-08-19"), ("#1825", 1234, "2026-08-24"), ("#1825", -1234, "2026-08-24")]

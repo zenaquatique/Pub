@@ -759,3 +759,12 @@ def test_repeat_customer_in_order(con):
     assert r["attached"] == 2 and r["created"] == 2
     got = dict(con.execute("SELECT cost_cents, order_name FROM shipments").fetchall())
     assert got == {549: "#6001", 759: "#6002"}          # le colis le plus ancien va à la commande la plus ancienne
+
+
+def test_suggest_orders(con):
+    from app import shipping
+    for i, (n, d, c) in enumerate((("#7001", "2026-05-02", "Jeanne Lefèvre-Roy"), ("#7002", "2026-05-03", "Paul Martin"))):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid',?)", (f"s{i}", n, d, d, c))
+    sg = shipping.suggest_orders(con, "Jeanne Lefevre", "2026-05-06")      # nom du destinataire un peu différent de celui du client
+    assert sg and sg[0]["name"] == "#7001"
+    assert shipping.suggest_orders(con, "Zoé Inconnue", "2026-05-06") == []

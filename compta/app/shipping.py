@@ -235,6 +235,8 @@ def month_view(con, month: str) -> dict:
             "SELECT o.name, o.paid_date, o.customer, o.gross_cents FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-30 day') "
             "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name) ORDER BY o.paid_date DESC LIMIT 40",
             (u["date"], u["date"]))] if u["date"] else []
+    for u in unassigned:     # suggestions classées par ressemblance entre le nom du destinataire et celui du client (à confirmer d'un clic)
+        u["suggest"] = suggest_orders(con, u["recipient"], u["date"]) if u["date"] and u["recipient"] else []
     cost = sum(r["cost_cents"] for r in rows)
     paid = sum(r["paid"] or 0 for r in rows)
     return {"month": month, "parcels": rows, "cost_cents": cost, "paid_cents": paid, "balance_cents": paid - cost,
@@ -389,3 +391,20 @@ def purge_old_unassigned(con) -> int:
     cur = con.execute("DELETE FROM shipments WHERE date IS NOT NULL AND date<? AND id IN "
                       "(SELECT s.id FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL)", (config.HISTORY_START,))
     return cur.rowcount
+
+
+def suggest_orders(con, recipient: str, date: str, n: int = 3) -> list[dict]:
+    import difflib
+    key = _name_key(recipient)
+    out = []
+    for o in con.execute("SELECT o.name, o.customer, o.paid_date, o.gross_cents FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-60 day') "
+                         "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)", (date, date)):
+        ck = _name_key(o["customer"] or "")
+        if not ck or not key:
+            continue
+        ratio = difflib.SequenceMatcher(None, " ".join(sorted(key)), " ".join(sorted(ck))).ratio()
+        shared = len(key & ck) / min(len(key), len(ck))
+        score = max(ratio, shared * 0.9)
+        if score >= 0.45:
+            out.append({"score": round(score, 2), "name": o["name"], "customer": o["customer"], "paid_date": o["paid_date"], "gross_cents": o["gross_cents"]})
+    return sorted(out, key=lambda x: (-x["score"], x["paid_date"]))[:n]

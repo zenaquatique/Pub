@@ -52,3 +52,18 @@ quand tu as besoin de comprendre le code, les docs, ou les fichiers de ce projet
 1. TOUJOURS interroger le graph de connaissance en premier : '/graphify query "ta question"'
 2. Ne lire les fichiers bruts que si je dit explicitement "lis le fichier" ou "regarde le fichier brut"
 3. Utiliser 'graphify-out/wiki/index.md' comme point d'entrée pour naviguer dans la structure
+
+## - Mise à jour du serveur (consigne d'Owen)
+À CHAQUE livraison qui touche `compta/`, donner à Owen exactement ces deux blocs de code, l'un après l'autre,
+sans les reformuler, pour qu'il les copie-colle (le 1er le connecte, le 2e se tape une fois connecté) :
+
+```bash
+ssh root@31.220.95.115
+```
+
+```bash
+cd /opt/pub && git pull origin claude/keen-goldberg-b5po1h && cd compta && docker compose up -d --build --force-recreate app
+```
+
+Puis lui dire de fermer/rouvrir la web app et de vérifier le numéro de version affiché en haut (`compta/app/version.py`,
+à incrémenter à chaque livraison). Ce dépôt doit rester privé : ce bloc contient l'adresse du serveur.

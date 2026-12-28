@@ -40,7 +40,7 @@ This repository is Owen's Obsidian vault (business notes for ZenAquatique) plus 
   Import mensuel du CSV Banque Populaire, sync Shopify (API Admin), justificatifs
   PDF lus par Gemini, bilans PDF auto le 1er du mois / 1er janvier, auth
   email + mot de passe + 2FA. Montants en centimes. Taux/seuils = réglages
-  (à revérifier chaque année). Onglets Mois/Trésorerie (budget par enveloppe en % du CA)/URSSAF/Rentabilité (par commande : coûts produits dans `products`, lignes de commande dans `order_lines`, import CSV commandes ou API). Tests : `cd compta && python -m pytest`.
+  (à revérifier chaque année). Onglet Dépôt (tous les envois de fichiers au même endroit : relevés, Shopify, frais de port, justificatifs). Onglets Mois/Trésorerie (budget par enveloppe en % du CA)/URSSAF/Rentabilité (par commande : coûts produits dans `products`, lignes de commande dans `order_lines`, import CSV commandes ou API). Tests : `cd compta && python -m pytest`.
   Voir `compta/README.md` et `compta/DEPLOY.md`. Ne jamais commiter `.env`
   (jeton Shopify, clé Gemini).
 - Everything else (`Contexte/`, `Projets/`, `Calendrier Publication/`, `Mémoire Agent/`, `Scripts/`, `Analyse Marché/`, `Références/`) is Markdown notes, not code.

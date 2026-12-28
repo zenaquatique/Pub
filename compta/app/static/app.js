@@ -19,7 +19,7 @@ async function api(path, opts = {}) {
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // ---------- Navigation ----------
-const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], sante: ["Santé", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], sante: ["Santé", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
@@ -130,25 +130,9 @@ async function pDash(el) {
 
 // ---------- Banque ----------
 async function pTx(el) {
-  el.innerHTML = `<div class="card"><h2>Importer un relevé de compte (PDF, CSV ou OFX)</h2>
-    <p class="mut">Une fois par mois : téléchargez le relevé depuis votre banque, choisissez le compte, puis déposez le fichier ici. Les doublons sont ignorés. Les virements entre vos propres comptes sont ignorés automatiquement.</p>
-    <div class="row"><select id="ba"><option>Banque Populaire</option><option>Fortuneo</option><option>American Express</option><option>Autre compte</option></select>
-    <input type="file" id="bf" accept=".pdf,.csv,.ofx,.qfx,.txt" multiple> <button class="pri" id="bi">Importer</button></div><div id="bres"></div></div>
+  el.innerHTML = `<div class="alert info">Pour ajouter un relevé de compte → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
     <div class="card"><div class="row">${monthPicker("tm")}<input id="tq" placeholder="Rechercher…" style="flex:1">
       <label style="margin:0"><input type="checkbox" id="tu"> À classer</label></div><div class="tw" id="tl"></div></div>`;
-  $("#bi").onclick = guard(async () => {
-    const files = [...$("#bf").files]; if (!files.length) return toast("Choisissez un ou plusieurs fichiers");
-    const out = [];
-    for (const f of files) {
-      const fd = new FormData(); fd.append("file", f); fd.append("account", $("#ba").value);
-      try {
-        const r = await api("/bank/import", {method: "POST", body: fd});
-        out.push(`<div class="alert info"><b>${esc(f.name)}</b> : ${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Virements internes repérés : ${r.internal_transfers_matched}. Justificatifs rattachés : ${r.receipts_matched}.</div>`);
-      } catch (e) { out.push(`<div class="alert danger"><b>${esc(f.name)}</b> : ${esc(e.message)}</div>`); }
-      $("#bres").innerHTML = out.join("");
-    }
-    load();
-  });
   const cats = (await api("/dashboard")).categories;
   const load = guard(async () => {
     MONTH = $("#tm").value || MONTH;
@@ -172,25 +156,8 @@ async function pTx(el) {
 
 // ---------- Justificatifs ----------
 async function pRec(el) {
-  el.innerHTML = `<div class="card"><h2>Ajouter des justificatifs (PDF)</h2>
-    <div class="drop" id="dz">Glissez vos PDF ici ou <input type="file" id="rf" accept="application/pdf" multiple></div>
-    <p><button class="pri" id="ru">Envoyer</button></p><div id="rres"></div>
-    <p class="mut">${ME.gemini_configured ? "Lecture automatique par IA activée." : "Lecture IA non configurée : lecture simplifiée (vérifiez les montants)."}</p></div>
+  el.innerHTML = `<div class="alert info">Pour ajouter des justificatifs → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
     <div class="card"><h2>Justificatifs</h2><div class="tw" id="rl"></div></div>`;
-  const dz = $("#dz");
-  dz.ondragover = e => e.preventDefault();
-  dz.ondrop = e => { e.preventDefault(); $("#rf").files = e.dataTransfer.files; };
-  $("#ru").onclick = guard(async () => {
-    const fs = $("#rf").files; if (!fs.length) return toast("Choisissez au moins un PDF");
-    const fd = new FormData(); [...fs].forEach(f => fd.append("files", f));
-    $("#ru").disabled = true;
-    try {
-      const res = await api("/receipts", {method: "POST", body: fd});
-      $("#rres").innerHTML = res.map(r => r.error ? `<div class="alert danger">${esc(r.filename)} : ${esc(r.error)}</div>`
-        : `<div class="alert info">${esc(r.filename)} → ${esc(r.supplier)} · ${r.amount_cents != null ? eur(r.amount_cents) : "montant ?"} · ${r.tx_id ? "rattaché à une dépense ✓" : "pas encore rattaché"}</div>`).join("");
-      $("#rf").value = ""; load();
-    } finally { $("#ru").disabled = false; }
-  });
   const load = guard(async () => {
     const rows = await api("/receipts");
     $("#rl").innerHTML = rows.length ? `<table><tr><th>Date</th><th>Fournisseur</th><th>Catégorie</th><th class="n">Montant</th><th>Banque</th><th></th></tr>` +
@@ -214,10 +181,7 @@ async function pRec(el) {
 
 // ---------- Ventes Shopify ----------
 async function pVentes(el) {
-  el.innerHTML = `<div class="card"><h2>Importer un export Shopify (CSV)</h2>
-    <p class="mut">Deux possibilités, déposez l'un ou l'autre ici : l'export des commandes (Commandes → Exporter → « Toutes les commandes » → CSV), ou le rapport mensuel (Analyses → Ventes totales au fil du temps → Mois → Exporter). Sans doublon à la réimportation.</p>
-    <input type="file" id="vf" accept=".csv,.txt"> <button class="pri" id="vi">Importer</button><div id="vr"></div>
-    ${ME.shopify_configured ? '<hr><button class="sec" id="vs">Synchroniser via l\'API Shopify</button>' : ""}</div>
+  el.innerHTML = `<div class="alert info">Pour importer un export Shopify ou synchroniser → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
     <div class="card"><div class="row">${monthPicker("vm")}</div></div>
     <div class="card"><h2>Commandes</h2><div class="tw" id="vo"></div></div>
     <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
@@ -232,20 +196,6 @@ async function pVentes(el) {
       `<tr><td>${dfr(p.date)}</td><td class="n">${eur(p.amount_cents)}</td><td>${p.tx_id ? '<span class="tag good">rapproché</span>' : '<span class="tag bad">non retrouvé</span>'}</td></tr>`).join("") + "</table>";
   });
   $("#vm").onchange = load;
-  $("#vi").onclick = guard(async () => {
-    const f = $("#vf").files[0]; if (!f) return toast("Choisissez un fichier");
-    const fd = new FormData(); fd.append("file", f);
-    const r = await api("/shopify/import-csv", {method: "POST", body: fd});
-    $("#vr").innerHTML = r.kind === "frais shopify"
-      ? `<div class="alert info">Frais Shopify Payments importés : ${r.payouts} versement(s), frais réels ${eur(r.fees_cents)}, ajustements ${eur(-r.adjustments_cents)}. Ils remplacent l'estimation des frais de carte.</div>`
-      : r.kind === "rapport mensuel"
-      ? `<div class="alert info">Rapport mensuel importé : ${r.months} mois, total ${eur(r.total_cents)} (${r.added} nouveau(x), ${r.updated} mis à jour).</div>`
-      : `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant l'historique ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier, dont ${r.with_lines ?? 0} avec le détail des articles (onglet Rentabilité).</div>`; load();
-  });
-  if ($("#vs")) $("#vs").onclick = guard(async () => { $("#vs").disabled = true; try {
-    const r = await api("/shopify/sync", {method: "POST"});
-    $("#vr").innerHTML = `<div class="alert info">${r.orders} commande(s) synchronisée(s), ${r.payouts ?? 0} versement(s), ${r.matched} rapproché(s).${r.payouts_error ? " Versements : " + esc(r.payouts_error) : ""}</div>`; load();
-  } finally { $("#vs").disabled = false; } });
   load();
 }
 
@@ -288,8 +238,7 @@ async function pRent(el) {
       <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi (coût réel du colis si importé pour ${r.ship_real_count}/${r.count} commandes, sinon moyenne ${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></div>
     ${unk ? `<div class="card"><h2>Articles non reconnus</h2><p class="mut">Ces noms Shopify ne correspondent à aucun produit de ton catalogue, ou n'ont pas de coût : ils sont comptés à 0 €. Lie-les au bon produit (le nom Shopify devient un alias) ou crée un produit.</p><div class="tw"><table><tr><th>Article Shopify</th><th class="n">Qté</th><th>Action</th></tr>${unk}</table></div></div>` : ""}
     <div class="card"><h2>Frais de port réels</h2>
-      <p class="mut">Dépose tes factures du transporteur (PDF) ou l'export CSV de tes colis (Sendcloud…) : chaque colis est rattaché à sa commande et remplace la moyenne dans la rentabilité. Sans doublon à la réimportation.</p>
-      <input type="file" id="sf" accept=".pdf,.csv,.txt" multiple> <button class="pri" id="si">Importer</button><div id="sr"></div>
+      <div class="alert info">Pour ajouter des factures ou un export de colis → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
       ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
       <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
       ${sh.unassigned.length ? `<div class="alert warn">${sh.unassigned.length} colis sans commande reconnue (numéro absent ou commande pas encore importée) : ils ne comptent dans aucune commande.</div>` : ""}
@@ -328,12 +277,6 @@ async function pRent(el) {
   el.querySelectorAll("[data-dp]").forEach(b => b.onclick = guard(async () => {
     if (!confirm("Supprimer ce produit ?")) return;
     await api("/products/" + b.dataset.dp, {method: "DELETE"}); pRent(el); }));
-  $("#si").onclick = guard(async () => {
-    const fs = $("#sf").files; if (!fs.length) return toast("Choisis un ou plusieurs fichiers");
-    const fd = new FormData(); for (const f of fs) fd.append("files", f);
-    $("#si").disabled = true; try { var res = await api("/shipping/import", {method: "POST", body: fd}); } finally { $("#si").disabled = false; }
-    $("#sr").innerHTML = `<div class="alert ${res.added ? "info" : "warn"}">${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue` : ""}.${res.errors.map(e => "<br>" + esc(e)).join("")}</div>`;
-    if (res.added) setTimeout(() => pRent(el), 2500); });
   el.querySelectorAll("[data-ds]").forEach(b => b.onclick = guard(async () => { await api("/shipping/" + b.dataset.ds, {method: "DELETE"}); pRent(el); }));
   $("#mb").onclick = guard(async () => {
     const c = num($("#mc").value); if (!$("#mo").value || c == null) return toast("N° de commande et coût requis");
@@ -358,6 +301,62 @@ async function pSante(el) {
       <tr><th>Année</th><th class="n">${eur(t.ca_cents)}</th><th class="n" style="color:${col(t.status.gross)}">${t.gross_pct} %</th><th class="n" style="color:${col(t.status.marketing)}">${t.marketing_pct} %</th><th class="n" style="color:${col(t.status.logistics)}">${t.logistics_pct} %</th><th class="n">${t.fixed_pct} %</th><th class="n" style="color:${col(t.status.net)}">${t.net_pct} %</th></tr></table></div>
       <p class="mut" style="font-size:.85rem">Net = CA − coût des produits − marketing − logistique et frais de paiement − frais fixes − URSSAF − provision d'impôt (${eur(t.net_cents)} sur l'année). Le coût des produits est le stock <b>vendu</b> quand le détail des commandes est connu (mois marqués « vendu »), sinon le stock <b>acheté</b> : un mois avec un gros achat paraît alors très mauvais, et le suivant très bon. Regarde surtout la ligne « Année ».</p></div>`);
   bindYear(el, pSante);
+}
+
+// ---------- Dépôt : tous les fichiers au même endroit ----------
+async function pDepot(el) {
+  const zone = (id, title, help, accept, extra = "") => `<div class="card"><h2>${title}</h2><p class="mut">${help}</p>
+    <div class="row">${extra}<input type="file" id="${id}f" accept="${accept}" multiple> <button class="pri" id="${id}b">Envoyer</button></div><div id="${id}r"></div></div>`;
+  el.innerHTML = `<div class="alert info">Dépose ici tous tes fichiers, au même endroit. Chaque zone sait quoi en faire ; rien n'est compté deux fois si tu renvoies le même fichier.</div>
+    ${zone("bk", "1. Relevés de compte", "Une fois par mois : relevé de ta banque en PDF, CSV ou OFX. Les virements entre tes propres comptes sont ignorés automatiquement.", ".pdf,.csv,.ofx,.qfx,.txt",
+      '<select id="bka"><option>Banque Populaire</option><option>Fortuneo</option><option>American Express</option><option>Autre compte</option></select>')}
+    ${zone("sh", "2. Ventes Shopify", "Export des commandes (Commandes → Exporter → « Toutes les commandes » → CSV), rapport mensuel (Analyses → Ventes totales) ou export des versements Shopify Payments (frais réels).", ".csv,.txt")}
+    ${ME.shopify_configured ? '<div class="card"><button class="sec" id="shs">Synchroniser Shopify automatiquement (API)</button><div id="shsr"></div></div>' : ""}
+    ${zone("pt", "3. Frais de port", "Factures du transporteur (PDF) ou export CSV de tes colis (Sendcloud…) : chaque colis est rattaché à sa commande par son numéro.", ".pdf,.csv,.txt")}
+    ${zone("rc", "4. Justificatifs (factures, tickets)", ME.gemini_configured ? "PDF lus automatiquement par l'IA, puis rattachés à la dépense bancaire correspondante." : "PDF (lecture IA non configurée : lecture simplifiée, vérifie les montants).", "application/pdf")}`;
+  const files = id => { const fs = [...$("#" + id + "f").files]; if (!fs.length) { toast("Choisis un ou plusieurs fichiers"); return null; } return fs; };
+  const busy = async (id, fn) => { $("#" + id + "b").disabled = true; try { await fn(); $("#" + id + "f").value = ""; } finally { $("#" + id + "b").disabled = false; } };
+  const ok = t => `<div class="alert info">${t}</div>`, ko = t => `<div class="alert danger">${t}</div>`;
+
+  $("#bkb").onclick = guard(async () => { const fs = files("bk"); if (!fs) return; await busy("bk", async () => {
+    const out = [];
+    for (const f of fs) {
+      const fd = new FormData(); fd.append("file", f); fd.append("account", $("#bka").value);
+      try { const r = await api("/bank/import", {method: "POST", body: fd});
+        out.push(ok(`<b>${esc(f.name)}</b> : ${r.added} ajoutée(s), ${r.duplicates} doublon(s)${r.before_history_start ? `, ${r.before_history_start} avant le début de l'historique` : ""}. Versements Shopify rapprochés : ${r.payouts_matched}. Virements internes repérés : ${r.internal_transfers_matched}. Justificatifs rattachés : ${r.receipts_matched}.`));
+      } catch (e) { out.push(ko(`<b>${esc(f.name)}</b> : ${esc(e.message)}`)); }
+      $("#bkr").innerHTML = out.join("");
+    } }); });
+
+  $("#shb").onclick = guard(async () => { const fs = files("sh"); if (!fs) return; await busy("sh", async () => {
+    const out = [];
+    for (const f of fs) {
+      const fd = new FormData(); fd.append("file", f);
+      try { const r = await api("/shopify/import-csv", {method: "POST", body: fd});
+        out.push(ok(`<b>${esc(f.name)}</b> : ` + (r.kind === "frais shopify"
+          ? `frais Shopify Payments importés : ${r.payouts} versement(s), frais réels ${eur(r.fees_cents)}, ajustements ${eur(-r.adjustments_cents)}.`
+          : r.kind === "rapport mensuel" ? `rapport mensuel : ${r.months} mois, total ${eur(r.total_cents)} (${r.added} nouveau(x), ${r.updated} mis à jour).`
+          : `${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) ; ${r.with_lines ?? 0} avec le détail des articles.`)));
+      } catch (e) { out.push(ko(`<b>${esc(f.name)}</b> : ${esc(e.message)}`)); }
+      $("#shr").innerHTML = out.join("");
+    } }); });
+  if ($("#shs")) $("#shs").onclick = guard(async () => { $("#shs").disabled = true; try {
+    const r = await api("/shopify/sync", {method: "POST"});
+    $("#shsr").innerHTML = ok(`${r.orders} commande(s) synchronisée(s), ${r.payouts ?? 0} versement(s), ${r.matched} rapproché(s).${r.payouts_error ? " Versements : " + esc(r.payouts_error) : ""}`);
+  } finally { $("#shs").disabled = false; } });
+
+  $("#ptb").onclick = guard(async () => { const fs = files("pt"); if (!fs) return; await busy("pt", async () => {
+    const fd = new FormData(); fs.forEach(f => fd.append("files", f));
+    const res = await api("/shipping/import", {method: "POST", body: fd});
+    $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue` : ""}.`) + res.errors.map(e => ko(esc(e))).join("");
+  }); });
+
+  $("#rcb").onclick = guard(async () => { const fs = files("rc"); if (!fs) return; await busy("rc", async () => {
+    const fd = new FormData(); fs.forEach(f => fd.append("files", f));
+    const res = await api("/receipts", {method: "POST", body: fd});
+    $("#rcr").innerHTML = res.map(r => r.error ? ko(`${esc(r.filename)} : ${esc(r.error)}`)
+      : ok(`${esc(r.filename)} → ${esc(r.supplier)} · ${r.amount_cents != null ? eur(r.amount_cents) : "montant ?"} · ${r.tx_id ? "rattaché à une dépense ✓" : "pas encore rattaché"}`)).join("");
+  }); });
 }
 
 // ---------- Rapports ----------

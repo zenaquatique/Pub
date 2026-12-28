@@ -120,6 +120,8 @@ def parse_laposte(text: str) -> tuple[list[dict], list[dict]]:
     d = bank.parse_date(dm.group(1)) if dm else None
     start = low.find("détail de vos consommations")
     body = text[start:] if start >= 0 else text
+    zm = re.search(r"N[º°o]\s*commande\s*:\s*(Z\d{6,})", text)
+    lp = zm.group(1) if zm else ""
     parcels, letters = [], []
     for n, m in enumerate(re.finditer(
             r"^(?P<label>[^\n]*?)\s+(?P<q>\d{1,3})\s+(?P<pu>\d+[.,]\d{2})\s+(?P<tx>\d+(?:[.,]\d+)?)\s*%\s+(?P<tot>\d+[.,]\d{2})\s*$", body, re.M)):
@@ -135,7 +137,7 @@ def parse_laposte(text: str) -> tuple[list[dict], list[dict]]:
         tr = re.search(r"N[º°o]\s*([A-Z0-9]{8,})", label)
         carrier = re.sub(r"\s*-?\s*N[º°o].*$", "", label).strip() or "La Poste"
         for k in range(q):
-            parcels.append({"order": None, "date": d, "carrier": (carrier + " (La Poste)")[:40], "weight_g": None,
+            parcels.append({"order": None, "date": d, "lp_order": lp, "carrier": (carrier + " (La Poste)")[:40], "weight_g": None,
                             "cost_cents": round(ttc / q), "ref": (tr.group(1) + (f"-{k}" if q > 1 else "")) if tr else _ref(None, d, ttc, None, n * 100 + k)})
     return parcels, letters
 
@@ -207,9 +209,11 @@ def import_rows(con, rows: list[dict], source: str, invoice: str = "") -> dict:
     for r in rows:
         ref = f"{source}:{r['ref']}"
         if con.execute("SELECT 1 FROM shipments WHERE ref=?", (ref,)).fetchone():
+            if r.get("lp_order"):                 # colis déjà connu : on complète son n° de commande La Poste
+                con.execute("UPDATE shipments SET lp_order=? WHERE ref=? AND COALESCE(lp_order,'')=''", (r["lp_order"], ref))
             continue
-        con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice) VALUES(?,?,?,?,?,?,?,?)",
-                    (ref, r["order"], r["date"], r["carrier"], r["weight_g"], r["cost_cents"], source, invoice))
+        con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice,lp_order) VALUES(?,?,?,?,?,?,?,?,?)",
+                    (ref, r["order"], r["date"], r["carrier"], r["weight_g"], r["cost_cents"], source, invoice, r.get("lp_order", "")))
         added += 1
         matched += bool(r["order"] and con.execute("SELECT 1 FROM orders WHERE name=?", (r["order"],)).fetchone())
     return {"parcels": len(rows), "added": added, "matched": matched, "unassigned": added - matched,
@@ -224,7 +228,7 @@ def month_view(con, month: str) -> dict:
         "FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
         "WHERE substr(COALESCE(s.date, o.paid_date, ''),1,7)=? ORDER BY d DESC, s.id DESC", (month,))]
     unassigned = [dict(r) for r in con.execute(
-        "SELECT s.id, s.order_name, s.carrier, s.cost_cents, s.date FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
+        "SELECT s.id, s.order_name, s.carrier, s.cost_cents, s.date, s.recipient FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
         "WHERE o.name IS NULL ORDER BY COALESCE(s.date,'') DESC, s.id DESC LIMIT 100")]
     for u in unassigned:     # commandes récentes (avant la date du colis) qui n'ont encore aucun colis : candidates probables
         u["candidates"] = [dict(r) for r in con.execute(
@@ -267,3 +271,89 @@ def auto_assign(con) -> dict:
             done += 1
     left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL").fetchone()[0]
     return {"assigned": done, "left": left}
+
+
+# ---------- Liste « Mes commandes » du site La Poste (texte copié-collé) : nom du destinataire de chaque colis ----------
+def parse_laposte_list(text: str) -> list[dict]:
+    """Texte copié depuis laposte.fr/pro → Mes commandes. Par colis : commande La Poste (Z…), date, transporteur, nom du
+    destinataire, poids max, prix (TTC si indiqué, sinon NET), date de livraison."""
+    out = []
+    head = list(re.finditer(r"Commande du\s+(\d{2}/\d{2}/\d{4})", text))
+    for i, h in enumerate(head):
+        block = text[h.end(): head[i + 1].start() if i + 1 < len(head) else len(text)]
+        z = re.search(r"N\s*[º°o]?\s*(Z\d{6,})", block)
+        odate = bank.parse_date(h.group(1))
+        parts = list(re.finditer(r"(Colissimo|Chronopost)\s*-\s*([^\n\r]+?)\s*(?:\n|\r|\s{2,}|Poids max)", block))
+        for k, m in enumerate(parts):
+            seg = block[m.end(): parts[k + 1].start() if k + 1 < len(parts) else len(block)]
+            w = re.search(r"Poids max\s*:\s*(\d+(?:[.,]\d+)?)\s*kg", block[m.start():m.end() + 80] + " " + seg, re.I)
+            ttc = re.search(r"(\d+[.,]\d{2})\s*€\s*TTC", seg)
+            net = re.search(r"(\d+[.,]\d{2})\s*€\s*NET", seg)
+            pm = ttc or net
+            if not pm:
+                continue
+            dl = re.search(r"Livr[ée]\s*:\s*(\d{2}/\d{2}/\d{4})", seg)
+            out.append({"lp_order": z.group(1) if z else "", "date": odate, "carrier": m.group(1).title(), "name": m.group(2).strip(" .-"),
+                        "weight_g": round(float(w.group(1).replace(",", ".")) * 1000) if w else None,
+                        "cost_cents": bank.parse_amount(pm.group(1)), "delivered": bank.parse_date(dl.group(1)) if dl else None})
+    return out
+
+
+def _name_key(s: str) -> set[str]:
+    from . import products
+    return {t for t in products.norm(s).split() if len(t) > 1}
+
+
+def _order_for_name(con, name: str, date: str) -> str | None:
+    """Commande Shopify sans colis, payée dans les 30 jours avant le colis, dont le client a les mêmes mots que le destinataire.
+    Un seul résultat : sinon None (choix laissé à l'utilisateur)."""
+    key = _name_key(name)
+    if not key:
+        return None
+    hits = []
+    for o in con.execute("SELECT o.name, o.customer FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-30 day') "
+                         "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)", (date, date)):
+        ck = _name_key(o["customer"] or "")
+        if ck and (key <= ck or ck <= key):
+            hits.append(o["name"])
+    return hits[0] if len(hits) == 1 else None
+
+
+def import_laposte_list(con, items: list[dict]) -> dict:
+    """Rattache les colis La Poste (déjà importés par facture, sinon créés ici) à leur destinataire, puis à la commande Shopify
+    quand le nom du client est sans ambiguïté."""
+    r = {"read": len(items), "matched_invoice": 0, "created": 0, "attached": 0, "named_only": 0, "skipped": 0}
+    for it in items:
+        if con.execute("SELECT 1 FROM shipments WHERE lp_order=? AND recipient=? AND cost_cents=?", (it["lp_order"], it["name"], it["cost_cents"])).fetchone():
+            r["skipped"] += 1                                   # déjà collé
+            continue
+        row = None
+        if it["lp_order"]:
+            row = con.execute("SELECT id FROM shipments WHERE lp_order=? AND cost_cents=? AND recipient='' ORDER BY id LIMIT 1", (it["lp_order"], it["cost_cents"])).fetchone()
+        if not row:                                             # facture importée avant : même date de commande, même prix
+            row = con.execute("SELECT id FROM shipments WHERE recipient='' AND source='La Poste' AND date=? AND cost_cents=? ORDER BY id LIMIT 1",
+                              (it["date"], it["cost_cents"])).fetchone()
+        if row:
+            sid = row["id"]
+            con.execute("UPDATE shipments SET recipient=?, lp_order=?, weight_g=COALESCE(weight_g,?) WHERE id=?", (it["name"], it["lp_order"], it["weight_g"], sid))
+            r["matched_invoice"] += 1
+        else:
+            ref = f"LPL:{it['lp_order']}:{products_norm(it['name'])}:{it['cost_cents']}"
+            if con.execute("SELECT 1 FROM shipments WHERE ref=?", (ref,)).fetchone():
+                r["skipped"] += 1
+                continue
+            sid = con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice,lp_order,recipient) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                              (ref, None, it["date"], it["carrier"] + " (La Poste)", it["weight_g"], it["cost_cents"], "La Poste liste", "", it["lp_order"], it["name"])).lastrowid
+            r["created"] += 1
+        order = _order_for_name(con, it["name"], it["date"])
+        if order:
+            con.execute("UPDATE shipments SET order_name=? WHERE id=?", (order, sid))
+            r["attached"] += 1
+        else:
+            r["named_only"] += 1
+    return r
+
+
+def products_norm(s: str) -> str:
+    from . import products
+    return products.norm(s).replace(" ", "-")

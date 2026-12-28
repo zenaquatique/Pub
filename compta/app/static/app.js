@@ -223,7 +223,7 @@ async function pRent(el) {
       ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
       <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
       ${sh.unassigned.length ? `<div class="alert warn"><b>${sh.unassigned.length} colis à rattacher à une commande</b> (la facture ne donne pas le numéro de commande). Choisis ou tape le numéro : le coût réel remplace alors la moyenne pour cette commande.</div>
-        <div class="tw"><table><tr><th>Date</th><th>Transporteur</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}</td><td class="n">${eur(u.cost_cents)}</td>
+        <div class="tw"><table><tr><th>Date</th><th>Transporteur · destinataire</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}${u.recipient ? ` · <b>${esc(u.recipient)}</b>` : ""}</td><td class="n">${eur(u.cost_cents)}</td>
           <td><input data-ai="${u.id}" list="cand${u.id}" placeholder="n° commande" size="9" value="${esc((u.order_name || "").replace("#", ""))}"><datalist id="cand${u.id}">${u.candidates.map(c => `<option value="${esc(c.name.replace("#", ""))}">${esc(c.name)} · ${dfr(c.paid_date)} · ${esc(c.customer || "")} · ${eur(c.gross_cents)}</option>`).join("")}</datalist></td>
           <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
       ${sh.unassigned.length > 1 ? '<p><button class="pri" id="aa">Rattacher automatiquement ceux qui sont sûrs</button> <span class="mut">(une seule commande possible à cette date)</span></p>' : ""}
@@ -302,6 +302,10 @@ async function pDepot(el) {
     ${zone("sh", "2. Ventes Shopify", "Export des commandes (Commandes → Exporter → « Toutes les commandes » → CSV), rapport mensuel (Analyses → Ventes totales) ou export des versements Shopify Payments (frais réels).", ".csv,.txt")}
     ${ME.shopify_configured ? '<div class="card"><button class="sec" id="shs">Synchroniser Shopify automatiquement (API)</button><div id="shsr"></div></div>' : ""}
     ${zone("pt", "3. Frais de port", "Factures du transporteur (PDF) ou export CSV de tes colis (Sendcloud…) : chaque colis est rattaché à sa commande par son numéro.", ".pdf,.csv,.txt")}
+    <div class="card"><h2>3 bis. Noms des destinataires La Poste</h2>
+      <p class="mut">Les factures La Poste n'indiquent pas le client. Sur laposte.fr/pro → <b>Mes commandes</b>, sélectionne toute la page (Ctrl+A), copie (Ctrl+C) et colle ici : l'application lit le nom du destinataire, le prix et la date de chaque colis, puis rattache les colis aux commandes dont le client porte le même nom. Quand le nom est ambigu, le colis reste à rattacher à la main, avec son nom affiché. Colle autant de fois que tu veux (page par page) : rien n'est compté deux fois.</p>
+      <textarea id="lpt" rows="5" style="width:100%" placeholder="Colle ici le texte copié de la page « Mes commandes »…"></textarea>
+      <p><button class="pri" id="lpb">Lire et rattacher</button></p><div id="lpr"></div></div>
     ${zone("rc", "4. Justificatifs (factures, tickets)", ME.gemini_configured ? "PDF lus automatiquement par l'IA, puis rattachés à la dépense bancaire correspondante." : "PDF (lecture IA non configurée : lecture simplifiée, vérifie les montants).", "application/pdf")}
     <div class="card"><h2>Vérifier ce qui est importé</h2><div class="row">${monthPicker("vm")}</div></div>
     <div class="card"><h2>Commandes Shopify</h2><div class="tw" id="vo"></div></div>
@@ -360,6 +364,13 @@ async function pDepot(el) {
     $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) + res.errors.map(e => ko(esc(e))).join("");
   }); });
 
+  $("#lpb").onclick = guard(async () => {
+    const t = $("#lpt").value.trim(); if (!t) return toast("Colle d'abord le texte de la page La Poste");
+    $("#lpb").disabled = true; try {
+      const r = await api("/shipping/laposte-list", {method: "POST", json: {text: t}});
+      $("#lpr").innerHTML = ok(`${r.read} colis lus : <b>${r.attached}</b> rattachés à une commande par le nom du client, <b>${r.named_only}</b> avec leur nom mais sans commande sûre (à choisir dans Rentabilité), ${r.skipped} déjà connus. Rapprochés des factures : ${r.matched_invoice}${r.created ? `, ajoutés car absents des factures : ${r.created}` : ""}.`);
+      $("#lpt").value = "";
+    } finally { $("#lpb").disabled = false; } });
   $("#rcb").onclick = guard(async () => { const fs = files("rc"); if (!fs) return; await busy("rc", async () => {
     const fd = new FormData(); fs.forEach(f => fd.append("files", f));
     const res = await api("/receipts", {method: "POST", body: fd});

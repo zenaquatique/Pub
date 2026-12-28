@@ -713,3 +713,25 @@ def test_laposte_letters_ignored():
     assert letters and letters[0]["cost_cents"] == 762
     rows2, letters2 = shipping.parse_laposte("La Poste\nFACTURE n° L2 du 02/03/2025\nDétail de vos consommations\nLettre recommandée en ligne 1 5,50 0% 5,50\n")
     assert rows2 == [] and letters2[0]["cost_cents"] == 550              # facture de courrier seul : aucun colis
+
+
+def test_laposte_list_paste(con):
+    from app import shipping
+    for i, (n, d, c) in enumerate((("#4001", "2026-02-01", "Jean Dupont"), ("#4002", "2026-02-02", "Marie Martin"), ("#4003", "2026-02-02", "Marie Durand"))):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid',?)", (f"c{i}", n, d, d, c))
+    # facture importée avant : 3 colis, un à 5,49 € x2 et un à 9,29 €
+    inv = "La Poste\nN° commande : Z0100000001\nFACTURE n° L1 du 03/02/2026\nDétail de vos consommations\nColissimo France - Nº8J00000000001 1 5,49 0% 5,49\nColissimo France - Nº8J00000000002 1 5,49 0% 5,49\nColissimo France - Nº8J00000000003 1 9,29 0% 9,29\n"
+    rows, _ = shipping.parse_laposte(inv)
+    shipping.import_rows(con, rows, "La Poste")
+    page = ("Commande du 03/02/2026\nN°Z0100000001 | 3 articles | Montant total NET : 20,27 € (non soumis à la TVA) | Payée\n"
+            "Colissimo - Jean Dupont\nPoids max : 0.25 kg\nFrance\n1\n5,49 € NET\nNon soumis à la TVA\nVotre Colissimo a été livré\nLivré : 06/02/2026\n"
+            "Colissimo - Marie Martin\nPoids max : 0.66 kg\nFrance\n1\n9,29 € NET\nNon soumis à la TVA\nLivré : 07/02/2026\n"
+            "Colissimo - Marie Inconnue\nPoids max : 0.20 kg\nFrance\n1\n5,49 € NET\nNon soumis à la TVA\nLivré : 07/02/2026\n")
+    items = shipping.parse_laposte_list(page)
+    assert [(i["name"], i["cost_cents"], i["lp_order"]) for i in items] == [("Jean Dupont", 549, "Z0100000001"), ("Marie Martin", 929, "Z0100000001"), ("Marie Inconnue", 549, "Z0100000001")]
+    r = shipping.import_laposte_list(con, items)
+    assert r["matched_invoice"] == 3 and r["created"] == 0 and r["attached"] == 2 and r["named_only"] == 1
+    got = dict(con.execute("SELECT recipient, order_name FROM shipments").fetchall())
+    assert got["Jean Dupont"] == "#4001" and got["Marie Martin"] == "#4002" and not got["Marie Inconnue"]   # « Marie » seule est ambiguë, pas rattachée
+    assert shipping.import_laposte_list(con, items)["skipped"] == 3                                        # re-collage : rien de doublé
+    assert con.execute("SELECT COUNT(*) FROM shipments").fetchone()[0] == 3

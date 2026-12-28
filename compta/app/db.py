@@ -195,12 +195,20 @@ def _migrate_products(con):
         con.execute("ALTER TABLE products ADD COLUMN cost_confirmed INTEGER NOT NULL DEFAULT 0")
 
 
+def _migrate_shipments(con):
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(shipments)")}
+    for c in ("lp_order", "recipient"):          # n° de commande La Poste (Z…) et nom du destinataire (liste « Mes commandes »)
+        if c not in cols:
+            con.execute(f"ALTER TABLE shipments ADD COLUMN {c} TEXT DEFAULT ''")
+
+
 def init():
     with db() as con:
         con.executescript(SCHEMA)
         _migrate(con)
         _migrate_orders(con)
         _migrate_products(con)
+        _migrate_shipments(con)
         con.execute("DELETE FROM settings WHERE key='ship_real_from' AND value='2026-11'")   # ancienne valeur par défaut → nouvelle (dès janvier)
         from . import products
         products.seed(con)

@@ -551,6 +551,22 @@ def shipping_manual(b: ShipIn, uid: int = Auth):
     return {"ok": True}
 
 
+class LpListIn(BaseModel):
+    text: str
+
+
+@app.post("/api/shipping/laposte-list")
+def shipping_laposte_list(b: LpListIn, uid: int = Auth):
+    """Texte copié depuis laposte.fr/pro → Mes commandes : nom du destinataire de chaque colis."""
+    if len(b.text) > 2_000_000:
+        raise HTTPException(413, "Texte trop long : colle la liste en plusieurs fois.")
+    items = shipping.parse_laposte_list(b.text)
+    if not items:
+        raise HTTPException(400, "Aucun colis reconnu dans ce texte. Colle la page « Mes commandes » de La Poste (Ctrl+A puis Ctrl+C sur la page).")
+    with db.db() as con:
+        return shipping.import_laposte_list(con, items)
+
+
 class AssignIn(BaseModel):
     order: str
 

@@ -44,13 +44,22 @@ def month_ratios(con, year: int, month: int) -> dict | None:
             by["logistics"] += row[0] + pack * row[1] - bank_ship
             ship_basis = "colis"
     pm = profit.month_profit(con, year, month)
-    sold = pm["count"] > 0 and pm["no_lines"] == 0 and not pm["unknown_titles"]
+    qty = sum(l["qty"] for o in pm["orders"] for l in o["lines"])
+    unk_qty = sum(l["qty"] for o in pm["orders"] for l in o["lines"] if not l["known"])
+    why = ""
+    if pm["count"] == 0:
+        why = "aucune commande importée"
+    elif pm["no_lines"]:
+        why = f"{pm['no_lines']} commande(s) sans détail d'articles"
+    elif qty and unk_qty / qty > 0.10:                 # quelques articles sans coût sont tolérés (≤ 10 % des pièces)
+        why = f"{unk_qty} article(s) sur {qty} sans coût connu"
+    sold = not why
     cogs = pm["cogs_cents"] if sold else by["stock"]          # stock vendu si le détail des commandes est connu, sinon stock acheté
     tax = round(ca * float(fiscal.get_settings(con).get("tax_provision_pct", 3)) / 100)
     levies = s["prelevements_total"]
     net = ca - cogs - by["pub"] - by["logistics"] - by["fixed"] - levies - tax
     pct = lambda v: round(v / ca * 100, 1)
-    r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "ship_basis": ship_basis, "cogs_cents": cogs,
+    r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "ship_basis": ship_basis, "why_not_sold": why, "cogs_cents": cogs,
          "gross_pct": pct(ca - cogs), "marketing_pct": pct(by["pub"]), "logistics_pct": pct(by["logistics"]),
          "fixed_pct": pct(by["fixed"]), "levies_pct": pct(levies + tax), "net_cents": net, "net_pct": pct(net)}
     r["status"] = {"gross": status("gross", r["gross_pct"]), "marketing": status("marketing", r["marketing_pct"]),

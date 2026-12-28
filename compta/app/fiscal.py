@@ -30,7 +30,7 @@ DEFAULTS = {
     "urssaf_rounding": "1",         # 1 = arrondi à l'euro comme l'URSSAF, 0 = au centime
     # Budget mensuel en % du CA du mois précédent (somme = 100)
     "budget_obligatoire": "15.5", "budget_stock": "30", "budget_logistique": "18", "budget_paiement": "2",
-    "budget_pub": "20", "budget_fixe": "5", "budget_securite": "4.5", "budget_remuneration": "5", "tax_provision_pct": "3", "ship_cost_per_order": "", "packaging_per_order": "1.73", "ship_real_from": "2026-11", "cash_balance": "", "cash_balance_date": "",
+    "budget_pub": "20", "budget_fixe": "5", "budget_securite": "4.5", "budget_remuneration": "5", "tax_provision_pct": "3", "ship_cost_per_order": "", "packaging_per_order": "1.73", "ship_real_from": "2026-01", "cash_balance": "", "cash_balance_date": "",
     "acre_end": "2026-03-31",       # fin de l'ACRE (AAAA-MM-JJ, vide = pas d'ACRE)
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }

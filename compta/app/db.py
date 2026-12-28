@@ -201,6 +201,7 @@ def init():
         _migrate(con)
         _migrate_orders(con)
         _migrate_products(con)
+        con.execute("DELETE FROM settings WHERE key='ship_real_from' AND value='2026-11'")   # ancienne valeur par défaut → nouvelle (dès janvier)
         from . import products
         products.seed(con)
         if not con.execute("SELECT 1 FROM category_rules LIMIT 1").fetchone():

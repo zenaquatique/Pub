@@ -630,3 +630,18 @@ def test_shipping_import_and_profit(con):
     v = shipping.month_view(con, "2026-12")
     assert v["cost_cents"] == 420 + 790 + 310
     assert shipping.parse_pdf_text("Commande #1977 Mondial Relay 0,575 kg 04/12/2026 4,20 €")[0]["cost_cents"] == 420
+
+
+def test_sendcloud_export(con):
+    from app import shipping
+    raw = ("Description,Date,Reference,Amount,Type,Order number,Integration\n"
+           "Mondial Relay Point Relais 0.25-0.5kg,2026-08-24,70449937,3.9100,Shipments,#1826,shopify_v2_importer\n"
+           "Mondial Relay Locker Delivery 7-10kg,2026-08-24,70449938,12.3400,Shipments,#1825,shopify_v2_importer\n"
+           "Cr\u00e9dit requis pour le colis,2026-08-24,70449938,-12.3400,Shipments cancelled,#1825,shopify_v2_importer\n"
+           "Abonnement,2026-08-01,555,9.9000,Subscription,,x\n").encode("utf-8-sig")
+    rows, via = shipping.parse_file("sc.csv", raw)
+    assert via == "csv" and len(rows) == 3                               # l'abonnement est ignoré
+    assert rows[0]["weight_g"] == 500 and rows[0]["carrier"] == "Mondial Relay Point Relais"
+    r = shipping.import_rows(con, rows, "csv")
+    assert r["added"] == 3                                               # le crédit n'écrase pas le colis annulé
+    assert con.execute("SELECT SUM(cost_cents) FROM shipments WHERE order_name='#1825'").fetchone()[0] == 0

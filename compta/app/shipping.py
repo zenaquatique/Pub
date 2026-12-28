@@ -16,13 +16,15 @@ log = logging.getLogger("compta.shipping")
 
 ALIASES = {
     "order": ("numero de commande", "n de commande", "order number", "order", "order id", "commande", "reference commande",
-              "ref commande", "reference", "external order id", "numero commande", "order reference", "nom de la commande"),
-    "price": ("prix", "price", "cout", "cost", "montant", "total", "prix ht", "prix ttc", "price excl vat", "total price",
+              "ref commande", "external order id", "numero commande", "order reference", "nom de la commande"),
+    "price": ("amount", "prix", "price", "cout", "cost", "montant", "total", "prix ht", "prix ttc", "price excl vat", "total price",
               "frais d expedition", "shipping price", "tarif", "montant ht", "montant ttc"),
     "weight": ("poids", "weight", "poids kg", "weight kg", "poids g"),
     "carrier": ("transporteur", "carrier", "methode d expedition", "shipping method", "service", "methode", "carrier name"),
+    "type": ("type",),
+    "desc": ("description",),
     "date": ("date", "date de creation", "created", "created at", "date d expedition", "shipping date", "date de facturation"),
-    "tracking": ("numero de suivi", "tracking number", "tracking", "suivi", "parcel id", "id du colis", "colis"),
+    "tracking": ("reference", "numero de suivi", "tracking number", "tracking", "suivi", "parcel id", "id du colis", "colis"),
 }
 CARRIERS = ("mondial relay", "colissimo", "chronopost", "ups", "dpd", "colis prive", "gls", "relais colis", "fedex", "dhl", "la poste")
 
@@ -39,6 +41,12 @@ def _weight_g(s: str) -> int | None:
     v = float(m.group(1).replace(",", "."))
     unit = m.group(2) or ("kg" if v < 50 else "g")
     return round(v * 1000) if unit == "kg" else round(v)
+
+
+def _desc_weight(desc: str) -> int | None:
+    """« Mondial Relay Point Relais 0.25-0.5kg » → 500 g (haut de la tranche)."""
+    m = re.search(r"(\d+(?:[.,]\d+)?)(?:\s*-\s*(\d+(?:[.,]\d+)?))?\s*kg", desc or "", re.I)
+    return round(float((m.group(2) or m.group(1)).replace(",", ".")) * 1000) if m else None
 
 
 def _ref(order, date_, cost, weight, n) -> str:
@@ -61,12 +69,17 @@ def parse_csv(text: str) -> list[dict]:
     for n, r in enumerate(rows[1:]):
         price = bank.parse_amount(get(r, "price"))
         order = norm_order(get(r, "order"))
-        if price is None or price <= 0:
-            continue
+        typ = get(r, "type").lower()
+        if price is None or price == 0 or (c["type"] is not None and typ and "shipment" not in typ):
+            continue                                   # abonnements, recharges… : pas des colis
+        desc = get(r, "desc")
         d = bank.parse_date(get(r, "date")[:10]) if get(r, "date") else None
-        w = _weight_g(get(r, "weight")) if get(r, "weight") else None
-        out.append({"order": order, "date": d, "carrier": get(r, "carrier")[:40], "weight_g": w, "cost_cents": price,
-                    "ref": get(r, "tracking") or _ref(order, d, price, w, n)})
+        w = _weight_g(get(r, "weight")) if get(r, "weight") else _desc_weight(desc)
+        carrier = get(r, "carrier") or re.sub(r"\s*\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?\s*kg\s*$", "", desc, flags=re.I)
+        # un crédit (colis annulé) a la même référence que le colis : il faut le distinguer pour qu'il l'annule
+        base = get(r, "tracking")
+        ref = f"{base}|{price}" if base else _ref(order, d, price, w, n)
+        out.append({"order": order, "date": d, "carrier": carrier[:40], "weight_g": w, "cost_cents": price, "ref": ref})
     if not out:
         raise ValueError("Aucun colis avec un prix dans ce fichier.")
     return out

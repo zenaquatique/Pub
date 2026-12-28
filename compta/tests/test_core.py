@@ -806,7 +806,7 @@ def test_sendcloud_export_links_invoice_parcels(con):
                 "Paul Durand,#8001,333,2026-03-04 10:00:00+01:00,0.120,Chronopost\n")
     assert shipping.is_sendcloud_export(csv_text)
     x = shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text))
-    assert x["linked"] == 1 and x["no_order"] == 1 and x["other_carrier"] == 1
+    assert x["linked"] == 1 and x["no_order"] == 1 and x["no_invoice"] == {"Chronopost 2026-03": 1}
     assert con.execute("SELECT cost_cents, date FROM shipments WHERE order_name='#8001'").fetchone()[:] == (390, "2026-03-04")   # prix de la facture : 3,25 € HT = 3,90 € TTC
     assert shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text))["linked"] == 0                          # idempotent
     assert shipping.summary(con)[0]["parcels"] == 2                                                                               # la ligne de frais n'est pas un colis
@@ -825,3 +825,18 @@ def test_export_links_laposte_parcel_by_shipping_name(con):
     assert x["by_name"] == 2 and x["other_carrier"] == 0
     got = dict(con.execute("SELECT date, order_name FROM shipments").fetchall())
     assert got == {"2026-11-02": "#8101", "2026-11-09": "#8102"}          # le client qui recommande : chaque colis à sa commande, par la date
+
+
+def test_sendcloud_chrono_lines_and_export(con):
+    from app import shipping
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('c1','#8201','2026-10-01','2026-10-01',1000,0,'paid','')")
+    inv = ("Numéro(s) de facture 3-26-FR0000003\nPériode de facturation: 05-10-2026 - 05-10-2026\n"
+           "Chrono Shop2Shop 0-0.5kg (FR) 20% € 4,00 3 € 12,00\n")
+    rows = shipping.parse_sendcloud_invoice(inv)
+    assert len(rows) == 3 and rows[0]["carrier"] == "chronopost" and rows[0]["weight_g"] == 500 and rows[0]["cost_cents"] == 480
+    shipping.import_rows(con, rows, "sendcloud", "f.pdf")
+    csv_text = "to name,order number,tracking number,created at,weight,carrier\nA B,#8201,1,2026-10-04 10:00:00+01:00,0.3,Chronopost\n"
+    x = shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text))
+    assert x["linked"] == 1 and con.execute("SELECT cost_cents FROM shipments WHERE order_name='#8201'").fetchone()[0] == 480
+    y = shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text.replace("#8201", "#8201").replace("1,2026", "9,2026")))
+    assert y["already"] == 1

@@ -199,7 +199,7 @@ def parse_sendcloud_invoice(text: str) -> list[dict]:
             continue
         label, tva, unit, qty = m.group(1), num(m.group(2)), num(m.group(3)), int(m.group(4))
         wm = re.search(r"\d+(?:[.,]\d+)?\s*-\s*(\d+(?:[.,]\d+)?)\s*kg\b", label, re.I)
-        carrier = next((c for c in CARRIERS if c in label.lower()), "sendcloud")
+        carrier = "chronopost" if "chrono" in label.lower() else next((c for c in CARRIERS if c in label.lower()), "sendcloud")
         cost = round(unit * (1 + tva / 100) * 100)
         if not wm or re.search(r"poids r[ée]el", label, re.I):      # supplément carburant, « Eco and security fee », retour, colis refusé…
             out.append({"order": None, "date": date, "carrier": label[:40], "weight_g": None, "cost_cents": round(unit * qty * (1 + tva / 100) * 100), "kind": "frais",
@@ -287,13 +287,13 @@ def import_sendcloud_export(con, rows: list[dict]) -> dict:
             "AND lower(carrier) LIKE ? AND date IS NOT NULL", (w, f"{fam}%"))]
         cands = [c for c in cands if abs((dt.date.fromisoformat(c["date"]) - d0).days) <= 21]
         if not cands:
-            if fam in ("mondial", "colissi"):
+            if _link_laposte_by_name(con, o, p):
+                r["by_name"] += 1                # colis facturé par La Poste, retrouvé par le nom de livraison donné par Sendcloud
+            elif fam in ("mondial", "colissi", "chrono"):
                 key = f"{p['carrier']} {p['date'][:7]}"
-                r["no_invoice"][key] = r["no_invoice"].get(key, 0) + 1
-            elif _link_laposte_by_name(con, o, p):
-                r["by_name"] += 1                # colis La Poste (Chronopost) retrouvé par le nom du destinataire donné par Sendcloud
+                r["no_invoice"][key] = r["no_invoice"].get(key, 0) + 1       # sa facture Sendcloud n'est pas encore déposée
             else:
-                r["other_carrier"] += 1          # facturé ailleurs (La Poste) et pas encore retrouvé : voir la liste « Mes commandes »
+                r["other_carrier"] += 1
             continue
         best = min(cands, key=lambda c: (c["weight_g"] != tier, c["weight_g"], abs((dt.date.fromisoformat(c["date"]) - d0).days), c["id"]))
         con.execute("UPDATE shipments SET order_name=?, date=? WHERE id=?", (o, p["date"], best["id"]))

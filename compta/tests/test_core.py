@@ -857,3 +857,11 @@ def test_orders_without_parcel(con):
         con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid','X')", (n, n, d, d))
     con.execute("INSERT INTO shipments(ref,order_name,date,cost_cents) VALUES('z','#9001','2026-02-04',500)")
     assert [o["name"] for o in shipping.orders_without_parcel(con, "2026-02")] == ["#9002"]
+
+
+def test_treasury_reports_last_bank_date(con):
+    from datetime import date
+    from app import treasury
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind) VALUES('u-last','2026-12-18','X',-1000,'Autre','depense')")
+    b = treasury.month_budget(con, 2026, 12, today=date(2026, 12, 29))
+    assert b["last_tx_date"] == "2026-12-18" and b["today"] == "2026-12-29"

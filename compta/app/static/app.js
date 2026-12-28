@@ -541,6 +541,9 @@ async function pTreso(el) {
       <td>${u.kind === "prevu" ? `<button class="sec" data-del="${u.id}">Retirer</button>` : u.kind === "urssaf" ? '<a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a>' : ""}</td></tr>`).join("");
   el.innerHTML = `<div class="card"><div class="row"><input type="month" id="tm2" value="${t.month}" style="max-width:11rem">
       <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque dépense compte dans le mois de son prélèvement.</span></div></div>
+    ${(() => { const days = t.last_tx_date ? Math.round((new Date(t.today) - new Date(t.last_tx_date)) / 864e5) : null;
+      return t.month === cur && days !== null && days >= 3 ? `<div class="card" style="border:2px solid #d97706"><b style="color:#b45309">Ton relevé bancaire s'arrête au ${dfr(t.last_tx_date)} (il y a ${days} jours).</b>
+        « Bénéfice actuel » ne compte que ce qui est importé : un prélèvement fait depuis n'apparaît pas encore, et reste dans « à prélever ». Réimporte ton relevé dans <a href="#depot">Dépôt, zone 1</a> : rien n'est compté deux fois.</div>` : ""; })()}
     ${t.month < cur ? "" : t.profit_final_month < 0 ? `<div class="card" style="border:2px solid #dc2626"><b class="neg">⚠ Attention : ${MOIS[mo - 1]} finit dans le rouge (${eur(t.profit_final_month)}) une fois tout prélevé. Ne passe pas de commande de plus.</b></div>` : t.profit_final_month < 5000 ? `<div class="card" style="border:2px solid #d97706"><b style="color:#b45309">Marge très faible : il ne te reste que ${eur(t.profit_final_month)} en ${MOIS[mo - 1]} une fois tout prélevé. Évite toute commande de plus.</b></div>` : ""}
     <div class="grid">
       <div class="card kpi"><div class="l">CA brut de ${MOIS[mo - 1]}</div><div class="v">${eur(t.ca_cur)}</div></div>

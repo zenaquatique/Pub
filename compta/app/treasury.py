@@ -149,7 +149,8 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                 "free_cents": free, "unassigned_cents": max(free_pos - sum(e["available_cents"] for e in flex), 0)}
     from . import profit as _profit
     real = _profit.month_profit(con, year, month)
-    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash,
+    last_tx = con.execute("SELECT MAX(date) FROM transactions").fetchone()[0]
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "last_tx_date": last_tx, "today": today.isoformat(), "base_ca": base, "cash": cash,
             "profit_real": real["full_net_cents"], "profit_real_pct": real["full_net_pct"], "profit_real_orders": real["net_cents"],
             "profit_real_fixed": real["fixed_cents"], "orders_count": real["count"], 
             "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,

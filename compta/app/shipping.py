@@ -307,7 +307,11 @@ def parse_file(filename: str, raw: bytes) -> tuple[list[dict], str]:
         if "sendcloud" in text.lower() and re.search(r"Num[ée]ro\(s\) de facture", text):
             rows = parse_sendcloud_invoice(text)
             if not rows:
-                raise ValueError("Facture Sendcloud sans colis (par exemple vérification du compte bancaire) : ignorée.")
+                tot = re.search(r"Montant total\s*€?\s*([\d\s.,]+)", text)
+                money = [" ".join(ln.split())[:100] for ln in text.splitlines()
+                         if "€" in ln and not re.match(r"\s*(Montant|TVA|Total)", ln)][:4]
+                raise ValueError("Facture Sendcloud sans ligne de colis reconnue, ignorée" + (f" (total {tot.group(1).strip()} €)" if tot else "")
+                                 + ". Lignes avec montant : " + (" ‖ ".join(f"« {m} »" for m in money) or "aucune"))
             return rows, "sendcloud"
         rows, letters = parse_laposte(text)
         via = "La Poste"

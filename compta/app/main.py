@@ -564,9 +564,9 @@ def shipping_assign(sid: int, b: AssignIn, uid: int = Auth):
 
 
 @app.post("/api/shipping/auto-assign")
-def shipping_auto_assign(uid: int = Auth):
+def shipping_auto_assign(approx: bool = False, uid: int = Auth):
     with db.db() as con:
-        return shipping.auto_assign(con)
+        return shipping.auto_assign_approx(con) if approx else shipping.auto_assign(con)
 
 
 @app.delete("/api/shipping/{sid}")

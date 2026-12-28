@@ -810,3 +810,18 @@ def test_sendcloud_export_links_invoice_parcels(con):
     assert con.execute("SELECT cost_cents, date FROM shipments WHERE order_name='#8001'").fetchone()[:] == (390, "2026-03-04")   # prix de la facture : 3,25 € HT = 3,90 € TTC
     assert shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text))["linked"] == 0                          # idempotent
     assert shipping.summary(con)[0]["parcels"] == 2                                                                               # la ligne de frais n'est pas un colis
+
+
+def test_export_links_laposte_parcel_by_shipping_name(con):
+    from app import shipping
+    for i, (n, d) in enumerate((("#8101", "2026-11-02"), ("#8102", "2026-11-09"))):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid','Facturation Autre')", (f"n{i}", n, d, d))
+    for ref, d in (("lp1", "2026-11-02"), ("lp2", "2026-11-09")):
+        con.execute("INSERT INTO shipments(ref,order_name,date,carrier,cost_cents,source,recipient,kind) VALUES(?,NULL,?,'Chronopost',549,'La Poste','Jean Dupont','colis')", (ref, d))
+    csv_text = ("to name,order number,tracking number,created at,weight,carrier\n"
+                "Jean Dupont,#8102,1,2026-11-09 10:00:00+01:00,0.2,Chronopost\n"
+                "jean DUPONT,#8101,2,2026-11-02 10:00:00+01:00,0.2,Chronopost\n")
+    x = shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text))
+    assert x["by_name"] == 2 and x["other_carrier"] == 0
+    got = dict(con.execute("SELECT date, order_name FROM shipments").fetchall())
+    assert got == {"2026-11-02": "#8101", "2026-11-09": "#8102"}          # le client qui recommande : chaque colis à sa commande, par la date

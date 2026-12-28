@@ -221,7 +221,7 @@ def is_sendcloud_export(text: str) -> bool:
 
 def parse_sendcloud_export(text: str) -> list[dict]:
     """Export « liste des colis » de Sendcloud : un colis par ligne avec n° de commande, date, transporteur, poids, mais SANS prix.
-    Les données personnelles (adresses, noms) ne sont pas lues."""
+    Le nom du destinataire sert seulement à rapprocher un colis La Poste de sa commande ; il n'est pas enregistré. Adresses et téléphones ne sont pas lus."""
     out = []
     for r in csv.DictReader(io.StringIO(text)):
         d = (r.get("created at") or r.get("announced at") or "")[:10]
@@ -232,8 +232,31 @@ def parse_sendcloud_export(text: str) -> list[dict]:
         except ValueError:
             w = None
         out.append({"order": norm_order(r.get("order number")), "date": d, "carrier": (r.get("carrier") or "").strip(), "weight_g": w,
-                    "tracking": (r.get("tracking number") or "").strip()})
+                    "tracking": (r.get("tracking number") or "").strip(), "name": (r.get("to name") or "").strip()})
     return out
+
+
+def _link_laposte_by_name(con, order: str, p: dict) -> bool:
+    """Le nom du destinataire de l'export Sendcloud (nom de livraison, pas de facturation) retrouve le colis La Poste du même nom,
+    daté à 10 jours près, qui n'a pas encore de commande. Le plus proche en date est pris : deux commandes du même client se suivent."""
+    import datetime as dt
+    key = _name_key(p.get("name") or "")
+    if len(key) < 2 or not p.get("date"):
+        return False
+    d0 = dt.date.fromisoformat(p["date"])
+    best = None
+    for c in con.execute("SELECT id, date, recipient FROM shipments WHERE order_name IS NULL AND kind='colis' AND source<>'sendcloud' "
+                         "AND COALESCE(recipient,'')<>'' AND date IS NOT NULL"):
+        ck = _name_key(c["recipient"])
+        if len(ck) < 2 or not _same_person(key, c["recipient"]):
+            continue
+        gap = abs((dt.date.fromisoformat(c["date"]) - d0).days)
+        if gap <= 10 and (best is None or (gap, c["id"]) < best[:2]):
+            best = (gap, c["id"])
+    if not best:
+        return False
+    con.execute("UPDATE shipments SET order_name=? WHERE id=?", (order, best[1]))
+    return True
 
 
 def import_sendcloud_export(con, rows: list[dict]) -> dict:
@@ -241,7 +264,7 @@ def import_sendcloud_export(con, rows: list[dict]) -> dict:
     date la plus proche, 21 jours au plus) : le colis prend le n° de commande, et garde le vrai prix de la facture.
     Rien n'est inventé : un colis sans facture correspondante est seulement compté, pour être retenté après le dépôt des factures suivantes."""
     import datetime as dt
-    r = {"read": len(rows), "linked": 0, "already": 0, "no_order": 0, "no_invoice": {}, "other_carrier": 0}
+    r = {"read": len(rows), "linked": 0, "already": 0, "no_order": 0, "no_invoice": {}, "other_carrier": 0, "by_name": 0}
     have: dict[str, int] = {}
     for x in con.execute("SELECT order_name, COUNT(*) n FROM shipments WHERE order_name IS NOT NULL GROUP BY order_name"):
         have[x["order_name"]] = x["n"]
@@ -267,8 +290,10 @@ def import_sendcloud_export(con, rows: list[dict]) -> dict:
             if fam in ("mondial", "colissi"):
                 key = f"{p['carrier']} {p['date'][:7]}"
                 r["no_invoice"][key] = r["no_invoice"].get(key, 0) + 1
+            elif _link_laposte_by_name(con, o, p):
+                r["by_name"] += 1                # colis La Poste (Chronopost) retrouvé par le nom du destinataire donné par Sendcloud
             else:
-                r["other_carrier"] += 1          # Chronopost etc. : facturés ailleurs (La Poste), voir la liste « Mes commandes »
+                r["other_carrier"] += 1          # facturé ailleurs (La Poste) et pas encore retrouvé : voir la liste « Mes commandes »
             continue
         best = min(cands, key=lambda c: (c["weight_g"] != tier, c["weight_g"], abs((dt.date.fromisoformat(c["date"]) - d0).days), c["id"]))
         con.execute("UPDATE shipments SET order_name=?, date=? WHERE id=?", (o, p["date"], best["id"]))

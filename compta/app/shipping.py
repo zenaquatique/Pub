@@ -194,10 +194,10 @@ def parse_file(filename: str, raw: bytes) -> tuple[list[dict], str]:
             if rows is None:
                 via, rows = "texte", parse_pdf_text(text)
         if not rows:
-            k = text.lower().find("détail de vos consommations")
-            seen = " ".join((text[k + 28:] if k >= 0 else text).split())[:110]
+            money = [" ".join(ln.split())[:90] for ln in text.splitlines()
+                     if re.search(r"\d+[.,]\d{2}", ln) and "capital" not in ln.lower() and "tva" not in ln.lower()][:5]
             raise ValueError("Aucun colis trouvé dans ce PDF (format non reconnu). Essaie l'export CSV de ton transporteur, "
-                             f"ou saisis les coûts à la main. Début lu : « {seen} »")
+                             "ou saisis les coûts à la main. Lignes avec montant : " + (" ‖ ".join(f"« {m} »" for m in money) or "aucune"))
         return rows, via
     return parse_csv(bank.decode(raw)), "csv"
 

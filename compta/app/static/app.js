@@ -222,7 +222,10 @@ async function pRent(el) {
       <div class="alert info">Pour ajouter des factures ou un export de colis → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
       ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
       <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
-      ${sh.unassigned.length ? `<div class="alert warn">${sh.unassigned.length} colis sans commande reconnue (numéro absent ou commande pas encore importée) : ils ne comptent dans aucune commande.</div>` : ""}
+      ${sh.unassigned.length ? `<div class="alert warn"><b>${sh.unassigned.length} colis à rattacher à une commande</b> (la facture ne donne pas le numéro de commande). Choisis ou tape le numéro : le coût réel remplace alors la moyenne pour cette commande.</div>
+        <div class="tw"><table><tr><th>Date</th><th>Transporteur</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}</td><td class="n">${eur(u.cost_cents)}</td>
+          <td><input data-ai="${u.id}" list="cand${u.id}" placeholder="n° commande" size="9" value="${esc((u.order_name || "").replace("#", ""))}"><datalist id="cand${u.id}">${u.candidates.map(c => `<option value="${esc(c.name.replace("#", ""))}">${esc(c.name)} · ${dfr(c.paid_date)} · ${esc(c.customer || "")} · ${eur(c.gross_cents)}</option>`).join("")}</datalist></td>
+          <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
       <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></div>
     <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
       <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
@@ -258,6 +261,9 @@ async function pRent(el) {
   el.querySelectorAll("[data-dp]").forEach(b => b.onclick = guard(async () => {
     if (!confirm("Supprimer ce produit ?")) return;
     await api("/products/" + b.dataset.dp, {method: "DELETE"}); pRent(el); }));
+  el.querySelectorAll("[data-as]").forEach(b => b.onclick = guard(async () => {
+    const v = el.querySelector(`[data-ai="${b.dataset.as}"]`).value; if (!v) return toast("Saisis le numéro de commande");
+    await api(`/shipping/${b.dataset.as}/assign`, {method: "POST", json: {order: v}}); toast("Rattaché"); pRent(el); }));
   el.querySelectorAll("[data-ds]").forEach(b => b.onclick = guard(async () => { await api("/shipping/" + b.dataset.ds, {method: "DELETE"}); pRent(el); }));
   $("#mb").onclick = guard(async () => {
     const c = num($("#mc").value); if (!$("#mo").value || c == null) return toast("N° de commande et coût requis");
@@ -343,7 +349,7 @@ async function pDepot(el) {
   $("#ptb").onclick = guard(async () => { const fs = files("pt"); if (!fs) return; await busy("pt", async () => {
     const fd = new FormData(); fs.forEach(f => fd.append("files", f));
     const res = await api("/shipping/import", {method: "POST", body: fd});
-    $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue` : ""}.`) + res.errors.map(e => ko(esc(e))).join("");
+    $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) + res.errors.map(e => ko(esc(e))).join("");
   }); });
 
   $("#rcb").onclick = guard(async () => { const fs = files("rc"); if (!fs) return; await busy("rc", async () => {

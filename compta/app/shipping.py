@@ -106,6 +106,25 @@ def parse_pdf_text(text: str) -> list[dict]:
     return out
 
 
+def parse_laposte(text: str) -> list[dict]:
+    """Facture La Poste / Colissimo (laposte.fr/pro) : une ligne « Colissimo … Nº<suivi> qté PU taux total » par colis.
+    Le numéro de commande Shopify n'y figure pas : le colis est importé sans commande, à rattacher ensuite."""
+    if "laposte" not in text.lower() and "la poste" not in text.lower():
+        return []
+    dm = re.search(r"FACTURE\s+n[º°o]?\s*\S+\s+du\s+(\d{2}/\d{2}/\d{4})", text, re.I)
+    d = bank.parse_date(dm.group(1)) if dm else None
+    out = []
+    for m in re.finditer(r"(Colissimo|Chronopost|Colis)[^\n]*?N[º°o]\s*([A-Z0-9]{8,})\s+\d+\s+(\d+[.,]\d{2})\s+(\d+(?:[.,]\d+)?)\s*%\s+(\d+[.,]\d{2})", text, re.I):
+        ht = bank.parse_amount(m.group(5))
+        taux = float(m.group(4).replace(",", "."))
+        if not ht:
+            continue
+        ttc = round(ht * (1 + taux / 100))        # franchise de TVA : la TVA n'est pas récupérable, le coût est le TTC
+        out.append({"order": None, "date": d, "carrier": m.group(1).title() + " (La Poste)", "weight_g": None,
+                    "cost_cents": ttc, "ref": m.group(2)})
+    return out
+
+
 def gemini_parcels(raw: bytes, text: str) -> list[dict] | None:
     if not config.GEMINI_API_KEY:
         return None
@@ -149,10 +168,12 @@ def gemini_parcels(raw: bytes, text: str) -> list[dict] | None:
 def parse_file(filename: str, raw: bytes) -> tuple[list[dict], str]:
     if raw.startswith(b"%PDF"):
         text = receipts.extract_text(raw)
-        via = "gemini"
-        rows = gemini_parcels(raw, text)
-        if rows is None:
-            via, rows = "texte", parse_pdf_text(text)
+        rows, via = parse_laposte(text), "La Poste"
+        if not rows:
+            via = "gemini"
+            rows = gemini_parcels(raw, text)
+            if rows is None:
+                via, rows = "texte", parse_pdf_text(text)
         if not rows:
             raise ValueError("Aucun colis trouvé dans ce PDF. Essaie l'export CSV de ton transporteur, "
                              "ou saisis les coûts à la main ci-dessous.")
@@ -182,9 +203,22 @@ def month_view(con, month: str) -> dict:
         "FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
         "WHERE substr(COALESCE(s.date, o.paid_date, ''),1,7)=? ORDER BY d DESC, s.id DESC", (month,))]
     unassigned = [dict(r) for r in con.execute(
-        "SELECT s.id, s.order_name, s.carrier, s.cost_cents FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
-        "WHERE o.name IS NULL AND COALESCE(s.date,'')='' ORDER BY s.id DESC LIMIT 50")]
+        "SELECT s.id, s.order_name, s.carrier, s.cost_cents, s.date FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
+        "WHERE o.name IS NULL ORDER BY COALESCE(s.date,'') DESC, s.id DESC LIMIT 100")]
+    for u in unassigned:     # commandes récentes (avant la date du colis) qui n'ont encore aucun colis : candidates probables
+        u["candidates"] = [dict(r) for r in con.execute(
+            "SELECT o.name, o.paid_date, o.customer, o.gross_cents FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-8 day') "
+            "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name) ORDER BY o.paid_date DESC LIMIT 8",
+            (u["date"], u["date"]))] if u["date"] else []
     cost = sum(r["cost_cents"] for r in rows)
     paid = sum(r["paid"] or 0 for r in rows)
     return {"month": month, "parcels": rows, "cost_cents": cost, "paid_cents": paid, "balance_cents": paid - cost,
             "unassigned": unassigned}
+
+
+def assign(con, sid: int, order: str) -> bool:
+    name = norm_order(order)
+    if not name or not con.execute("SELECT 1 FROM orders WHERE name=?", (name,)).fetchone():
+        return False
+    con.execute("UPDATE shipments SET order_name=? WHERE id=?", (name, sid))
+    return True

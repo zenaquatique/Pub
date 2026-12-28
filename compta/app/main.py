@@ -551,6 +551,18 @@ def shipping_manual(b: ShipIn, uid: int = Auth):
     return {"ok": True}
 
 
+class AssignIn(BaseModel):
+    order: str
+
+
+@app.post("/api/shipping/{sid}/assign")
+def shipping_assign(sid: int, b: AssignIn, uid: int = Auth):
+    with db.db() as con:
+        if not shipping.assign(con, sid, b.order):
+            raise HTTPException(400, "Commande introuvable : vérifie le numéro (ex. 1977) et qu'elle est importée.")
+    return {"ok": True}
+
+
 @app.delete("/api/shipping/{sid}")
 def shipping_delete(sid: int, uid: int = Auth):
     with db.db() as con:

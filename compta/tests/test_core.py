@@ -673,3 +673,20 @@ def test_zero_cost_product_is_known(con):
     con.execute("UPDATE products SET cost_confirmed=1 WHERE name='Crevette maison'")  # 0 € saisi volontairement (reproduction)
     p = profit.month_profit(con, 2026, 12)
     assert not p["unknown_titles"] and p["orders"][0]["cogs_cents"] == 0
+
+
+def test_laposte_invoice(con):
+    from app import shipping
+    text = ("La Poste société anonyme\nFACTURE n° L000000136405809 du 08/09/2025\nDétail de vos consommations\n"
+            "Colissimo France - Nº8J02082507040 1 5,25 0% 5,25\nColissimo France - Nº8J02082507041 1 6,10 0% 6,10\n")
+    rows = shipping.parse_laposte(text)
+    assert [(r["ref"], r["cost_cents"], r["date"], r["order"]) for r in rows] == [("8J02082507040", 525, "2025-09-08", None), ("8J02082507041", 610, "2025-09-08", None)]
+    r = shipping.import_rows(con, rows, "La Poste")
+    assert r["added"] == 2 and r["unassigned"] == 2
+    assert shipping.import_rows(con, rows, "La Poste")["added"] == 0                 # même facture : pas de doublon
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('l1','#1800','2025-09-07','2025-09-07',2000,0,'paid','Client')")
+    sid = con.execute("SELECT id FROM shipments WHERE ref LIKE '%8J02082507040'").fetchone()[0]
+    v = shipping.month_view(con, "2025-09")
+    assert any(c["name"] == "#1800" for u in v["unassigned"] if u["id"] == sid for c in u["candidates"])
+    assert shipping.assign(con, sid, "1800") and not shipping.assign(con, sid, "9999")
+    assert con.execute("SELECT order_name FROM shipments WHERE id=?", (sid,)).fetchone()[0] == "#1800"

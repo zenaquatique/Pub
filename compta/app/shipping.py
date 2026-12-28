@@ -106,23 +106,38 @@ def parse_pdf_text(text: str) -> list[dict]:
     return out
 
 
-def parse_laposte(text: str) -> list[dict]:
-    """Facture La Poste / Colissimo (laposte.fr/pro) : une ligne « Colissimo … Nº<suivi> qté PU taux total » par colis.
-    Le numéro de commande Shopify n'y figure pas : le colis est importé sans commande, à rattacher ensuite."""
-    if "laposte" not in text.lower() and "la poste" not in text.lower():
-        return []
+COURRIER = ("lettre", "courrier", "recommand", "timbre", "enveloppe", "prêt-à-poster", "pret-a-poster", "carte postale")
+
+
+def parse_laposte(text: str) -> tuple[list[dict], list[dict]]:
+    """Facture La Poste (laposte.fr/pro) : une ligne « libellé [Nº suivi] qté PU taux total » par article.
+    Colis (Colissimo, Chronopost…) → liste 1, à rattacher ensuite à une commande (la facture n'a pas de n° de commande).
+    Courrier (lettres, recommandés) → liste 2 : ce ne sont pas des colis de commandes, ils sont ignorés."""
+    low = text.lower()
+    if "laposte" not in low and "la poste" not in low:
+        return [], []
     dm = re.search(r"FACTURE\s+n[º°o]?\s*\S+\s+du\s+(\d{2}/\d{2}/\d{4})", text, re.I)
     d = bank.parse_date(dm.group(1)) if dm else None
-    out = []
-    for m in re.finditer(r"(Colissimo|Chronopost|Colis)[^\n]*?N[º°o]\s*([A-Z0-9]{8,})\s+\d+\s+(\d+[.,]\d{2})\s+(\d+(?:[.,]\d+)?)\s*%\s+(\d+[.,]\d{2})", text, re.I):
-        ht = bank.parse_amount(m.group(5))
-        taux = float(m.group(4).replace(",", "."))
-        if not ht:
+    start = low.find("détail de vos consommations")
+    body = text[start:] if start >= 0 else text
+    parcels, letters = [], []
+    for n, m in enumerate(re.finditer(
+            r"^(?P<label>[^\n]*?)\s+(?P<q>\d{1,3})\s+(?P<pu>\d+[.,]\d{2})\s+(?P<tx>\d+(?:[.,]\d+)?)\s*%\s+(?P<tot>\d+[.,]\d{2})\s*$", body, re.M)):
+        label = m.group("label").strip(" -")
+        ht = bank.parse_amount(m.group("tot"))
+        if not ht or "colissimo en ligne" == label.lower().strip():       # ligne de synthèse
             continue
-        ttc = round(ht * (1 + taux / 100))        # franchise de TVA : la TVA n'est pas récupérable, le coût est le TTC
-        out.append({"order": None, "date": d, "carrier": m.group(1).title() + " (La Poste)", "weight_g": None,
-                    "cost_cents": ttc, "ref": m.group(2)})
-    return out
+        ttc = round(ht * (1 + float(m.group("tx").replace(",", ".")) / 100))  # franchise de TVA : la TVA est un coût
+        if any(w in label.lower() for w in COURRIER):
+            letters.append({"label": label, "cost_cents": ttc})
+            continue
+        q = int(m.group("q"))
+        tr = re.search(r"N[º°o]\s*([A-Z0-9]{8,})", label)
+        carrier = re.sub(r"\s*-?\s*N[º°o].*$", "", label).strip() or "La Poste"
+        for k in range(q):
+            parcels.append({"order": None, "date": d, "carrier": (carrier + " (La Poste)")[:40], "weight_g": None,
+                            "cost_cents": round(ttc / q), "ref": (tr.group(1) + (f"-{k}" if q > 1 else "")) if tr else _ref(None, d, ttc, None, n * 100 + k)})
+    return parcels, letters
 
 
 def gemini_parcels(raw: bytes, text: str) -> list[dict] | None:
@@ -168,15 +183,21 @@ def gemini_parcels(raw: bytes, text: str) -> list[dict] | None:
 def parse_file(filename: str, raw: bytes) -> tuple[list[dict], str]:
     if raw.startswith(b"%PDF"):
         text = receipts.extract_text(raw)
-        rows, via = parse_laposte(text), "La Poste"
+        rows, letters = parse_laposte(text)
+        via = "La Poste"
+        if letters and not rows:
+            raise ValueError(f"Facture La Poste de courrier (lettres, recommandés : {sum(l['cost_cents'] for l in letters) / 100:.2f} €) : "
+                             "ce ne sont pas des colis de commandes, elle est ignorée.".replace(".", ",", 1))
         if not rows:
             via = "gemini"
             rows = gemini_parcels(raw, text)
             if rows is None:
                 via, rows = "texte", parse_pdf_text(text)
         if not rows:
-            raise ValueError("Aucun colis trouvé dans ce PDF. Essaie l'export CSV de ton transporteur, "
-                             "ou saisis les coûts à la main ci-dessous.")
+            k = text.lower().find("détail de vos consommations")
+            seen = " ".join((text[k + 28:] if k >= 0 else text).split())[:110]
+            raise ValueError("Aucun colis trouvé dans ce PDF (format non reconnu). Essaie l'export CSV de ton transporteur, "
+                             f"ou saisis les coûts à la main. Début lu : « {seen} »")
         return rows, via
     return parse_csv(bank.decode(raw)), "csv"
 

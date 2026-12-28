@@ -679,8 +679,8 @@ def test_laposte_invoice(con):
     from app import shipping
     text = ("La Poste société anonyme\nFACTURE n° L000000136405809 du 08/09/2025\nDétail de vos consommations\n"
             "Colissimo France - Nº8J02082507040 1 5,25 0% 5,25\nColissimo France - Nº8J02082507041 1 6,10 0% 6,10\n")
-    rows = shipping.parse_laposte(text)
-    assert [(r["ref"], r["cost_cents"], r["date"], r["order"]) for r in rows] == [("8J02082507040", 525, "2025-09-08", None), ("8J02082507041", 610, "2025-09-08", None)]
+    rows, letters = shipping.parse_laposte(text)
+    assert not letters and [(r["ref"], r["cost_cents"], r["date"], r["order"]) for r in rows] == [("8J02082507040", 525, "2025-09-08", None), ("8J02082507041", 610, "2025-09-08", None)]
     r = shipping.import_rows(con, rows, "La Poste")
     assert r["added"] == 2 and r["unassigned"] == 2
     assert shipping.import_rows(con, rows, "La Poste")["added"] == 0                 # même facture : pas de doublon
@@ -702,3 +702,14 @@ def test_auto_assign_parcels(con):
     # le colis du 02/03 n'a qu'une commande possible (#2001) ; celui du 11/03 hésite entre #2002 et #2003 : laissé à la main
     assert r["assigned"] == 1 and r["left"] == 1
     assert con.execute("SELECT order_name FROM shipments WHERE ref='La Poste:T0'").fetchone()[0] == "#2001"
+
+
+def test_laposte_letters_ignored():
+    from app import shipping
+    text = ("La Poste\nFACTURE n° L1 du 02/03/2025\nDétail de vos consommations\nLettre verte en ligne 2 3,81 0% 7,62\n"
+            "Colissimo France - Nº8J99999999999 1 6,00 20% 6,00\n")
+    rows, letters = shipping.parse_laposte(text)
+    assert len(rows) == 1 and rows[0]["cost_cents"] == 720 and rows[0]["ref"] == "8J99999999999"    # TVA 20 % ajoutée (franchise)
+    assert letters and letters[0]["cost_cents"] == 762
+    rows2, letters2 = shipping.parse_laposte("La Poste\nFACTURE n° L2 du 02/03/2025\nDétail de vos consommations\nLettre recommandée en ligne 1 5,50 0% 5,50\n")
+    assert rows2 == [] and letters2[0]["cost_cents"] == 550              # facture de courrier seul : aucun colis

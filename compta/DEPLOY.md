@@ -47,7 +47,7 @@ Ouvrez `https://compta.zen-aquatique.fr` : connexion avec email + mot de passe +
 Sur le téléphone : menu du navigateur → « Ajouter à l'écran d'accueil » (installe l'app).
 
 ## 7. Shopify
-**Méthode simple (recommandée, aucun réglage)** : une fois par mois, Admin Shopify → Commandes → Exporter → « Toutes les commandes » → CSV, puis déposez le fichier dans l'app (*Ventes Shopify → Importer*). Rien à configurer sur le serveur.
+**Méthode simple (recommandée, aucun réglage)** : une fois par mois, Admin Shopify → Commandes → Exporter → « Toutes les commandes » → CSV, puis déposez le fichier dans l'app (*Dépôt → Ventes Shopify*). Rien à configurer sur le serveur.
 
 *Option avancée (synchronisation automatique par API)* : créez une app dans https://dev.shopify.com/dashboard avec les accès `read_orders`, `read_all_orders`, `read_shopify_payments_payouts`, installez-la sur la boutique, puis renseignez `SHOPIFY_CLIENT_ID` et `SHOPIFY_CLIENT_SECRET` dans `.env` (ou `SHOPIFY_ACCESS_TOKEN` si vous avez un ancien jeton `shpat_...`). Les deux méthodes ne se doublent pas : une commande déjà importée en CSV est remplacée par sa version API.
 

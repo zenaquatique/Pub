@@ -20,7 +20,7 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 
 // ---------- Navigation ----------
 const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], sante: ["Santé", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
-  ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
+  rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
 
@@ -180,25 +180,6 @@ async function pRec(el) {
 }
 
 // ---------- Ventes Shopify ----------
-async function pVentes(el) {
-  el.innerHTML = `<div class="alert info">Pour importer un export Shopify ou synchroniser → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
-    <div class="card"><div class="row">${monthPicker("vm")}</div></div>
-    <div class="card"><h2>Commandes</h2><div class="tw" id="vo"></div></div>
-    <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
-  const load = guard(async () => {
-    MONTH = $("#vm").value || MONTH;
-    const r = await api("/orders?month=" + $("#vm").value);
-    const tot = r.orders.reduce((s, o) => s + o.gross_cents - o.refunded_cents, 0);
-    $("#vo").innerHTML = `<table><tr><th>Date</th><th>Commande</th><th>Client</th><th class="n">Montant</th><th class="n">Remb.</th></tr>` +
-      r.orders.map(o => `<tr><td>${dfr(o.paid_date)}</td><td>${esc(o.name)}</td><td>${esc(o.customer)}</td><td class="n">${eur(o.gross_cents)}</td><td class="n">${o.refunded_cents ? eur(o.refunded_cents) : ""}</td></tr>`).join("") +
-      `<tr><th colspan="3">Total net</th><th class="n" colspan="2">${eur(tot)}</th></tr></table>`;
-    $("#vp").innerHTML = `<table><tr><th>Date</th><th class="n">Montant</th><th>Banque</th></tr>` + r.payouts.map(p =>
-      `<tr><td>${dfr(p.date)}</td><td class="n">${eur(p.amount_cents)}</td><td>${p.tx_id ? '<span class="tag good">rapproché</span>' : '<span class="tag bad">non retrouvé</span>'}</td></tr>`).join("") + "</table>";
-  });
-  $("#vm").onchange = load;
-  load();
-}
-
 // ---------- Rentabilité par commande ----------
 async function pRent(el) {
   if (!el.dataset.m) el.dataset.m = MONTH;
@@ -313,7 +294,21 @@ async function pDepot(el) {
     ${zone("sh", "2. Ventes Shopify", "Export des commandes (Commandes → Exporter → « Toutes les commandes » → CSV), rapport mensuel (Analyses → Ventes totales) ou export des versements Shopify Payments (frais réels).", ".csv,.txt")}
     ${ME.shopify_configured ? '<div class="card"><button class="sec" id="shs">Synchroniser Shopify automatiquement (API)</button><div id="shsr"></div></div>' : ""}
     ${zone("pt", "3. Frais de port", "Factures du transporteur (PDF) ou export CSV de tes colis (Sendcloud…) : chaque colis est rattaché à sa commande par son numéro.", ".pdf,.csv,.txt")}
-    ${zone("rc", "4. Justificatifs (factures, tickets)", ME.gemini_configured ? "PDF lus automatiquement par l'IA, puis rattachés à la dépense bancaire correspondante." : "PDF (lecture IA non configurée : lecture simplifiée, vérifie les montants).", "application/pdf")}`;
+    ${zone("rc", "4. Justificatifs (factures, tickets)", ME.gemini_configured ? "PDF lus automatiquement par l'IA, puis rattachés à la dépense bancaire correspondante." : "PDF (lecture IA non configurée : lecture simplifiée, vérifie les montants).", "application/pdf")}
+    <div class="card"><h2>Vérifier ce qui est importé</h2><div class="row">${monthPicker("vm")}</div></div>
+    <div class="card"><h2>Commandes Shopify</h2><div class="tw" id="vo"></div></div>
+    <div class="card"><h2>Versements Shopify Payments</h2><div class="tw" id="vp"></div></div>`;
+  const showOrders = guard(async () => {
+    MONTH = $("#vm").value || MONTH;
+    const r = await api("/orders?month=" + $("#vm").value);
+    const tot = r.orders.reduce((s, o) => s + o.gross_cents - o.refunded_cents, 0);
+    $("#vo").innerHTML = `<table><tr><th>Date</th><th>Commande</th><th>Client</th><th class="n">Montant</th><th class="n">Remb.</th></tr>` +
+      r.orders.map(o => `<tr><td>${dfr(o.paid_date)}</td><td>${esc(o.name)}</td><td>${esc(o.customer)}</td><td class="n">${eur(o.gross_cents)}</td><td class="n">${o.refunded_cents ? eur(o.refunded_cents) : ""}</td></tr>`).join("") +
+      `<tr><th colspan="3">Total net</th><th class="n" colspan="2">${eur(tot)}</th></tr></table>`;
+    $("#vp").innerHTML = `<table><tr><th>Date</th><th class="n">Montant</th><th>Banque</th></tr>` + r.payouts.map(p =>
+      `<tr><td>${dfr(p.date)}</td><td class="n">${eur(p.amount_cents)}</td><td>${p.tx_id ? '<span class="tag good">rapproché</span>' : '<span class="tag bad">non retrouvé</span>'}</td></tr>`).join("") + "</table>";
+  });
+  $("#vm").onchange = showOrders; showOrders();
   const files = id => { const fs = [...$("#" + id + "f").files]; if (!fs.length) { toast("Choisis un ou plusieurs fichiers"); return null; } return fs; };
   const busy = async (id, fn) => { $("#" + id + "b").disabled = true; try { await fn(); $("#" + id + "f").value = ""; } finally { $("#" + id + "b").disabled = false; } };
   const ok = t => `<div class="alert info">${t}</div>`, ko = t => `<div class="alert danger">${t}</div>`;
@@ -339,7 +334,7 @@ async function pDepot(el) {
           : `${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) ; ${r.with_lines ?? 0} avec le détail des articles.`)));
       } catch (e) { out.push(ko(`<b>${esc(f.name)}</b> : ${esc(e.message)}`)); }
       $("#shr").innerHTML = out.join("");
-    } }); });
+    } showOrders(); }); });
   if ($("#shs")) $("#shs").onclick = guard(async () => { $("#shs").disabled = true; try {
     const r = await api("/shopify/sync", {method: "POST"});
     $("#shsr").innerHTML = ok(`${r.orders} commande(s) synchronisée(s), ${r.payouts ?? 0} versement(s), ${r.matched} rapproché(s).${r.payouts_error ? " Versements : " + esc(r.payouts_error) : ""}`);

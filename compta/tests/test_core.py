@@ -736,3 +736,12 @@ def test_laposte_list_paste(con):
     r2 = shipping.import_laposte_list(con, items)                                                          # re-collage : rien de doublé, on retente seulement le non rattaché
     assert r2["skipped"] == 2 and r2["attached"] == 0 and r2["why"] == {"aucun client ne porte ce nom": 1}
     assert con.execute("SELECT COUNT(*) FROM shipments").fetchone()[0] == 3
+
+
+def test_purge_old_unassigned(con):
+    from app import shipping
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('p1','#5001','2026-02-01','2026-02-01',1000,0,'paid','')")
+    for ref, o, d in (("a", None, "2025-09-08"), ("b", "#5001", "2025-12-30"), ("c", None, "2026-02-03")):
+        con.execute("INSERT INTO shipments(ref,order_name,date,cost_cents) VALUES(?,?,?,500)", (ref, o, d))
+    assert shipping.purge_old_unassigned(con) == 1                       # seul « a » : ancien et sans commande
+    assert con.execute("SELECT COUNT(*) FROM shipments").fetchone()[0] == 2

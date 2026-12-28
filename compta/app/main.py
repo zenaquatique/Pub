@@ -585,6 +585,12 @@ def shipping_auto_assign(uid: int = Auth):
         return shipping.auto_assign(con)
 
 
+@app.post("/api/shipping/purge-old")
+def shipping_purge_old(uid: int = Auth):
+    with db.db() as con:
+        return {"deleted": shipping.purge_old_unassigned(con)}
+
+
 @app.delete("/api/shipping/{sid}")
 def shipping_delete(sid: int, uid: int = Auth):
     with db.db() as con:

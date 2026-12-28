@@ -226,6 +226,7 @@ async function pRent(el) {
         <div class="tw"><table><tr><th>Date</th><th>Transporteur · destinataire</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}${u.recipient ? ` · <b>${esc(u.recipient)}</b>` : ""}</td><td class="n">${eur(u.cost_cents)}</td>
           <td><input data-ai="${u.id}" list="cand${u.id}" placeholder="n° commande" size="9" value="${esc((u.order_name || "").replace("#", ""))}"><datalist id="cand${u.id}">${u.candidates.map(c => `<option value="${esc(c.name.replace("#", ""))}">${esc(c.name)} · ${dfr(c.paid_date)} · ${esc(c.customer || "")} · ${eur(c.gross_cents)}</option>`).join("")}</datalist></td>
           <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
+      ${sh.unassigned.some(u => u.date && u.date < "2026-01-01") ? '<p><button class="sec" id="po">Supprimer les colis d\'avant 2026 sans commande</button> <span class="mut">(aucune commande de 2025 dans l\'application : ils ne peuvent pas être rattachés)</span></p>' : ""}
       ${sh.unassigned.length > 1 ? '<p><button class="pri" id="aa">Rattacher automatiquement ceux qui sont sûrs</button> <span class="mut">(une seule commande possible à cette date)</span></p>' : ""}
       <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></div>
     <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
@@ -262,6 +263,9 @@ async function pRent(el) {
   el.querySelectorAll("[data-dp]").forEach(b => b.onclick = guard(async () => {
     if (!confirm("Supprimer ce produit ?")) return;
     await api("/products/" + b.dataset.dp, {method: "DELETE"}); pRent(el); }));
+  if ($("#po")) $("#po").onclick = guard(async () => {
+    if (!confirm("Supprimer tous les colis sans commande datés d'avant le début de l'historique ? Les colis rattachés à une commande ne sont pas touchés.")) return;
+    const r = await api("/shipping/purge-old", {method: "POST"}); toast(`${r.deleted} colis supprimé(s)`); pRent(el); });
   if ($("#aa")) $("#aa").onclick = guard(async () => { const r = await api("/shipping/auto-assign", {method: "POST"}); toast(`${r.assigned} colis rattaché(s), ${r.left} restant(s)`); pRent(el); });
   el.querySelectorAll("[data-as]").forEach(b => b.onclick = guard(async () => {
     const v = el.querySelector(`[data-ai="${b.dataset.as}"]`).value; if (!v) return toast("Saisis le numéro de commande");

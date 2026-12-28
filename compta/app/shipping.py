@@ -375,3 +375,11 @@ def import_laposte_list(con, items: list[dict]) -> dict:
 def products_norm(s: str) -> str:
     from . import products
     return products.norm(s).replace(" ", "-")
+
+
+def purge_old_unassigned(con) -> int:
+    """Supprime les colis sans commande datés d'avant le début de l'historique (aucune commande ne peut leur correspondre)."""
+    from . import config
+    cur = con.execute("DELETE FROM shipments WHERE date IS NOT NULL AND date<? AND id IN "
+                      "(SELECT s.id FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL)", (config.HISTORY_START,))
+    return cur.rowcount

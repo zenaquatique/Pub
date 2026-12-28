@@ -228,8 +228,8 @@ def month_view(con, month: str) -> dict:
         "WHERE o.name IS NULL ORDER BY COALESCE(s.date,'') DESC, s.id DESC LIMIT 100")]
     for u in unassigned:     # commandes récentes (avant la date du colis) qui n'ont encore aucun colis : candidates probables
         u["candidates"] = [dict(r) for r in con.execute(
-            "SELECT o.name, o.paid_date, o.customer, o.gross_cents FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-8 day') "
-            "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name) ORDER BY o.paid_date DESC LIMIT 8",
+            "SELECT o.name, o.paid_date, o.customer, o.gross_cents FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-30 day') "
+            "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name) ORDER BY o.paid_date DESC LIMIT 40",
             (u["date"], u["date"]))] if u["date"] else []
     cost = sum(r["cost_cents"] for r in rows)
     paid = sum(r["paid"] or 0 for r in rows)
@@ -267,32 +267,3 @@ def auto_assign(con) -> dict:
             done += 1
     left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL").fetchone()[0]
     return {"assigned": done, "left": left}
-
-
-def auto_assign_approx(con) -> dict:
-    """Rattachement par proximité de dates, pour les factures La Poste sans numéro de commande.
-    On apparie colis et commandes (sans colis) par ordre de délai croissant : un colis acheté 0 à 8 jours après le paiement
-    (un jour avant toléré). Chaque colis et chaque commande ne sert qu'une fois. APPROXIMATIF : au sein d'une même journée,
-    deux commandes peuvent être permutées ; les totaux par mois restent exacts."""
-    parcels = [dict(r) for r in con.execute(
-        "SELECT s.id, s.date FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL AND s.date IS NOT NULL")]
-    orders = [dict(r) for r in con.execute(
-        "SELECT o.name, o.paid_date FROM orders o WHERE NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)")]
-    from datetime import date as _d
-    pd = lambda x: _d.fromisoformat(x[:10])
-    pairs = []
-    for p in parcels:
-        dp = pd(p["date"])
-        for o in orders:
-            delay = (dp - pd(o["paid_date"])).days
-            if -1 <= delay <= 8:
-                pairs.append((delay if delay >= 0 else 6, p["id"], o["name"]))
-    pairs.sort()
-    used_p, used_o, done = set(), set(), 0
-    for _, pid, name in pairs:
-        if pid in used_p or name in used_o:
-            continue
-        con.execute("UPDATE shipments SET order_name=? WHERE id=?", (name, pid))
-        used_p.add(pid); used_o.add(name); done += 1
-    left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL").fetchone()[0]
-    return {"assigned": done, "left": left, "orders_without_parcel": len(orders) - len(used_o)}

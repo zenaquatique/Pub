@@ -713,14 +713,3 @@ def test_laposte_letters_ignored():
     assert letters and letters[0]["cost_cents"] == 762
     rows2, letters2 = shipping.parse_laposte("La Poste\nFACTURE n° L2 du 02/03/2025\nDétail de vos consommations\nLettre recommandée en ligne 1 5,50 0% 5,50\n")
     assert rows2 == [] and letters2[0]["cost_cents"] == 550              # facture de courrier seul : aucun colis
-
-
-def test_auto_assign_approx(con):
-    from app import shipping
-    for i, (n, d) in enumerate((("#3001", "2026-03-01"), ("#3002", "2026-03-01"), ("#3003", "2026-03-02"), ("#3004", "2026-03-20"))):
-        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid','')", (f"b{i}", n, d, d))
-    rows = [{"order": None, "date": d, "carrier": "Colissimo", "weight_g": None, "cost_cents": 500, "ref": f"P{i}"} for i, d in enumerate(("2026-03-02", "2026-03-02", "2026-03-03", "2025-09-08"))]
-    shipping.import_rows(con, rows, "La Poste")
-    r = shipping.auto_assign_approx(con)
-    assert r["assigned"] == 3 and r["left"] == 1 and r["orders_without_parcel"] == 1      # le colis de 2025 et la commande #3004 restent seuls
-    assert con.execute("SELECT COUNT(*) FROM shipments WHERE order_name IN ('#3001','#3002','#3003')").fetchone()[0] == 3

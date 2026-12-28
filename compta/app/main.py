@@ -513,7 +513,7 @@ def delete_product(pid: int, uid: int = Auth):
 async def shipping_import(files: list[UploadFile] = File(...), uid: int = Auth):
     """Factures (PDF) ou exports (CSV) du transporteur : coût réel de chaque colis, rattaché à sa commande."""
     res = {"parcels": 0, "added": 0, "matched": 0, "unassigned": 0, "total_cents": 0, "errors": []}
-    for f in files[:20]:
+    for f in files[:100]:
         raw = await f.read(MAX_BANK + 1)
         if len(raw) > MAX_BANK:
             res["errors"].append(f"{f.filename} : fichier trop volumineux"); continue
@@ -563,6 +563,12 @@ def shipping_assign(sid: int, b: AssignIn, uid: int = Auth):
     return {"ok": True}
 
 
+@app.post("/api/shipping/auto-assign")
+def shipping_auto_assign(uid: int = Auth):
+    with db.db() as con:
+        return shipping.auto_assign(con)
+
+
 @app.delete("/api/shipping/{sid}")
 def shipping_delete(sid: int, uid: int = Auth):
     with db.db() as con:
@@ -575,6 +581,8 @@ async def shopify_import_csv(file: UploadFile = File(...), uid: int = Auth):
     raw = await file.read(MAX_BANK + 1)
     if len(raw) > MAX_BANK:
         raise HTTPException(413, "Fichier trop volumineux (10 Mo max).")
+    if raw.startswith(b"%PDF"):
+        raise HTTPException(400, "C'est un PDF, pas un export Shopify. Les factures du transporteur (La Poste, Sendcloud) se déposent dans la zone « Frais de port », les factures et tickets dans « Justificatifs ».")
     text = bank.decode(raw)
     try:
         if shopify_csv.is_monthly_report(text):   # rapport Analyses « Ventes totales au fil du temps »

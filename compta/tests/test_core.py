@@ -690,3 +690,15 @@ def test_laposte_invoice(con):
     assert any(c["name"] == "#1800" for u in v["unassigned"] if u["id"] == sid for c in u["candidates"])
     assert shipping.assign(con, sid, "1800") and not shipping.assign(con, sid, "9999")
     assert con.execute("SELECT order_name FROM shipments WHERE id=?", (sid,)).fetchone()[0] == "#1800"
+
+
+def test_auto_assign_parcels(con):
+    from app import shipping
+    for i, (n, d) in enumerate((("#2001", "2026-03-01"), ("#2002", "2026-03-10"), ("#2003", "2026-03-10"))):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,1000,0,'paid','')", (f"a{i}", n, d, d))
+    rows = [{"order": None, "date": d, "carrier": "Colissimo", "weight_g": None, "cost_cents": 500 + i, "ref": f"T{i}"} for i, d in enumerate(("2026-03-02", "2026-03-11"))]
+    shipping.import_rows(con, rows, "La Poste")
+    r = shipping.auto_assign(con)
+    # le colis du 02/03 n'a qu'une commande possible (#2001) ; celui du 11/03 hésite entre #2002 et #2003 : laissé à la main
+    assert r["assigned"] == 1 and r["left"] == 1
+    assert con.execute("SELECT order_name FROM shipments WHERE ref='La Poste:T0'").fetchone()[0] == "#2001"

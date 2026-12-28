@@ -222,3 +222,27 @@ def assign(con, sid: int, order: str) -> bool:
         return False
     con.execute("UPDATE shipments SET order_name=? WHERE id=?", (name, sid))
     return True
+
+
+def auto_assign(con) -> dict:
+    """Rattache les colis sans commande (factures La Poste) quand le choix est sûr : une seule commande possible
+    (payée dans les 8 jours avant le colis, sans colis) et cette commande n'est candidate d'aucun autre colis."""
+    done = 0
+    while True:
+        parcels = [dict(r) for r in con.execute(
+            "SELECT s.id, s.date FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL AND s.date IS NOT NULL")]
+        cands = {p["id"]: [r[0] for r in con.execute(
+            "SELECT o.name FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-8 day') "
+            "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)", (p["date"], p["date"]))] for p in parcels}
+        taken: dict[str, int] = {}
+        for pid, names in cands.items():
+            for n in names:
+                taken[n] = taken.get(n, 0) + 1
+        sure = [(pid, names[0]) for pid, names in cands.items() if len(names) == 1 and taken[names[0]] == 1]
+        if not sure:
+            break
+        for pid, name in sure:
+            con.execute("UPDATE shipments SET order_name=? WHERE id=?", (name, pid))
+            done += 1
+    left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL").fetchone()[0]
+    return {"assigned": done, "left": left}

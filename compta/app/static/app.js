@@ -226,6 +226,7 @@ async function pRent(el) {
         <div class="tw"><table><tr><th>Date</th><th>Transporteur</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}</td><td class="n">${eur(u.cost_cents)}</td>
           <td><input data-ai="${u.id}" list="cand${u.id}" placeholder="n° commande" size="9" value="${esc((u.order_name || "").replace("#", ""))}"><datalist id="cand${u.id}">${u.candidates.map(c => `<option value="${esc(c.name.replace("#", ""))}">${esc(c.name)} · ${dfr(c.paid_date)} · ${esc(c.customer || "")} · ${eur(c.gross_cents)}</option>`).join("")}</datalist></td>
           <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
+      ${sh.unassigned.length > 1 ? '<p><button class="pri" id="aa">Rattacher automatiquement ceux qui sont sûrs</button> <span class="mut">(une seule commande possible à cette date)</span></p>' : ""}
       <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></div>
     <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
       <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
@@ -261,6 +262,7 @@ async function pRent(el) {
   el.querySelectorAll("[data-dp]").forEach(b => b.onclick = guard(async () => {
     if (!confirm("Supprimer ce produit ?")) return;
     await api("/products/" + b.dataset.dp, {method: "DELETE"}); pRent(el); }));
+  if ($("#aa")) $("#aa").onclick = guard(async () => { const r = await api("/shipping/auto-assign", {method: "POST"}); toast(`${r.assigned} colis rattaché(s), ${r.left} restant(s)`); pRent(el); });
   el.querySelectorAll("[data-as]").forEach(b => b.onclick = guard(async () => {
     const v = el.querySelector(`[data-ai="${b.dataset.as}"]`).value; if (!v) return toast("Saisis le numéro de commande");
     await api(`/shipping/${b.dataset.as}/assign`, {method: "POST", json: {order: v}}); toast("Rattaché"); pRent(el); }));
@@ -338,7 +340,7 @@ async function pDepot(el) {
           ? `frais Shopify Payments importés : ${r.payouts} versement(s), frais réels ${eur(r.fees_cents)}, ajustements ${eur(-r.adjustments_cents)}.`
           : r.kind === "rapport mensuel" ? `rapport mensuel : ${r.months} mois, total ${eur(r.total_cents)} (${r.added} nouveau(x), ${r.updated} mis à jour).`
           : `${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) ; ${r.with_lines ?? 0} avec le détail des articles.`)));
-      } catch (e) { out.push(ko(`<b>${esc(f.name)}</b> : ${esc(e.message)}`)); }
+      } catch (e) { out.push(ko(`<b>${esc(f.name)}</b> : ${esc(e.message || "fichier non reconnu (attendu : export CSV de Shopify)")}`)); }
       $("#shr").innerHTML = out.join("");
     } showOrders(); }); });
   if ($("#shs")) $("#shs").onclick = guard(async () => { $("#shs").disabled = true; try {
@@ -347,8 +349,14 @@ async function pDepot(el) {
   } finally { $("#shs").disabled = false; } });
 
   $("#ptb").onclick = guard(async () => { const fs = files("pt"); if (!fs) return; await busy("pt", async () => {
-    const fd = new FormData(); fs.forEach(f => fd.append("files", f));
-    const res = await api("/shipping/import", {method: "POST", body: fd});
+    const res = {parcels: 0, added: 0, matched: 0, unassigned: 0, total_cents: 0, errors: []};
+    for (let i = 0; i < fs.length; i += 15) {                       // paquets de 15 fichiers (jusqu'à plusieurs dizaines de factures)
+      const fd = new FormData(); fs.slice(i, i + 15).forEach(f => fd.append("files", f));
+      const r = await api("/shipping/import", {method: "POST", body: fd});
+      for (const k of ["parcels", "added", "matched", "unassigned", "total_cents"]) res[k] += r[k];
+      res.errors.push(...r.errors);
+      $("#ptr").innerHTML = ok(`${Math.min(i + 15, fs.length)} / ${fs.length} fichiers traités…`);
+    }
     $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) + res.errors.map(e => ko(esc(e))).join("");
   }); });
 

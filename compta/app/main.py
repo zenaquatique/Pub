@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
+from . import profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -420,6 +420,56 @@ def orders(month: str | None = None, uid: int = Auth):
     return {"orders": [dict(r) for r in rows], "payouts": pay}
 
 
+@app.get("/api/profit")
+def profit_month(month: str, uid: int = Auth):
+    try:
+        y, m = int(month[:4]), int(month[5:7])
+        assert 1 <= m <= 12
+    except (ValueError, AssertionError):
+        raise HTTPException(400, "Mois invalide (AAAA-MM)")
+    with db.db() as con:
+        return profit.month_profit(con, y, m)
+
+
+class ProductIn(BaseModel):
+    name: str
+    aliases: str = ""
+    units_per_pot: int = 1
+    pot_cost: float | None = None      # € le pot
+    unit_cost: float | None = None     # € l'unité (si pas de pot)
+    price: float | None = None         # € prix de vente unité
+
+
+@app.get("/api/products")
+def list_products(uid: int = Auth):
+    with db.db() as con:
+        rows = [dict(r) for r in con.execute("SELECT * FROM products ORDER BY name COLLATE NOCASE")]
+    for r in rows:
+        r["unit_cost_calc_cents"] = round(products.unit_cost_cents(r))
+    return rows
+
+
+@app.post("/api/products")
+def save_product(p: ProductIn, uid: int = Auth):
+    name = p.name.strip()
+    if not name or p.units_per_pot < 1:
+        raise HTTPException(400, "Nom et unités par pot (≥ 1) requis")
+    c = lambda v: round(v * 100) if v is not None else None
+    with db.db() as con:
+        con.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents) VALUES(?,?,?,?,?,?) "
+                    "ON CONFLICT(name) DO UPDATE SET aliases=excluded.aliases,units_per_pot=excluded.units_per_pot,"
+                    "pot_cost_cents=excluded.pot_cost_cents,unit_cost_cents=excluded.unit_cost_cents,price_cents=excluded.price_cents",
+                    (name, p.aliases.strip(), p.units_per_pot, c(p.pot_cost), c(p.unit_cost) or 0, c(p.price)))
+    return {"ok": True}
+
+
+@app.delete("/api/products/{pid}")
+def delete_product(pid: int, uid: int = Auth):
+    with db.db() as con:
+        con.execute("DELETE FROM products WHERE id=?", (pid,))
+    return {"ok": True}
+
+
 @app.post("/api/shopify/import-csv")
 async def shopify_import_csv(file: UploadFile = File(...), uid: int = Auth):
     raw = await file.read(MAX_BANK + 1)
@@ -515,7 +565,7 @@ def put_settings(body: dict, uid: int = Auth):
                     raise HTTPException(400, "Date ACRE : AAAA-MM-JJ (ou vide)")
             elif k == "cash_balance_date":
                 pass
-            elif k == "cash_balance":
+            elif k in ("cash_balance", "ship_cost_per_order"):
                 try:
                     if v != "":
                         float(v)

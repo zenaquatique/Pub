@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 from reportlab.pdfgen import canvas
 
-from app import bank, db, fiscal, main, receipts, reports, security, shopify, shopify_csv
+from app import bank, db, fiscal, main, products, profit, receipts, reports, security, shopify, shopify_csv
 
 BP_CSV = """Compte;12345
 Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informations complementaires;Type operation;Categorie;Sous categorie;Debit;Credit;Date operation;Date de valeur;Pointage operation
@@ -21,7 +21,7 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 def con():
     db.init()
     with db.db() as c:
-        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared", "planned_expenses"):
+        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared", "planned_expenses", "order_lines"):
             c.execute(f"DELETE FROM {t}")
         c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                       [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0"), ("urssaf_rounding", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
@@ -539,3 +539,43 @@ def test_treasury_budget_and_commitments(con):
     assert c["balance_cents"] == 100000 and c["engaged_cents"] == 10000
     assert c["free_cents"] == 100000 - c["owed_cents"] - 10000
     assert dec["profit_general"] == dec["profit_year"] - 10000 and nov["profit_general"] == dec["profit_general"]   # indépendant du mois affiché
+
+
+ORDERS_CSV = (
+    "Name,Email,Financial Status,Paid at,Total,Shipping,Discount Amount,Lineitem quantity,Lineitem name,Lineitem price\n"
+    "#1977,a@b.c,paid,2026-12-20 10:00:00 +0100,32.90,5.99,0.99,5,Egeria Densa,0.99\n"
+    "#1977,,,,,,,1,Egeria Densa,0.99\n"
+    "#1977,,,,,,,1,Engrais Liquide+ 300ml,9.00\n"
+    "#1977,,,,,,,4,Rotala Rotundifolia,1.50\n"
+    "#1977,,,,,,,3,Hygrophila Corymbosa,1.99\n"
+    "#1978,a@b.c,paid,2026-12-21 10:00:00 +0100,10.00,4.00,0,1,Plante Inconnue,6.00\n")
+
+
+def test_product_matching():
+    con = db.connect()
+    cat = products.Catalog(con)
+    assert cat.match("Egeria Densa")["name"] == "Egeria densa"
+    assert cat.match("Engrais Liquide+ 300ml")["name"] == "Engrais liquide"
+    assert cat.match("Hygrophila Corymbosa")["name"] == "Hygrophila corymbosa"
+    assert cat.match("Hygrophila corymbosa Compact")["name"] == "Hygrophila corymbosa Compact"
+    assert cat.match("Rotala Rotundifolia - Pot de 7")["name"] == "Rotala rotundifolia"
+    assert cat.match("Valisnéria spiralis")["name"] == "Vallisneria spiralis"
+    assert cat.match("Article totalement inconnu") is None
+
+
+def test_order_profitability(con):
+    r = shopify_csv.import_orders(con, shopify_csv.parse_orders(ORDERS_CSV))
+    assert r["added"] == 2 and r["with_lines"] == 2
+    assert con.execute("SELECT COUNT(*) FROM order_lines WHERE order_id='csv:#1977'").fetchone()[0] == 5
+    con.execute("DELETE FROM transactions")
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('t1','2026-12-05','FACEBK',-60000,'Publicite','depense','x')")
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('t2','2026-12-06','MR',-20000,'Frais d''expedition','depense','x')")
+    p = profit.month_profit(con, 2026, 12)
+    o = next(x for x in p["orders"] if x["name"] == "#1977")
+    assert o["revenue_cents"] == 3290 and o["shipping_paid_cents"] == 599 and o["discount_cents"] == 99
+    assert o["cogs_cents"] == 914                       # egeria 6×0,24 + engrais 5,30 + rotala 4×0,28 + hygro 3×0,4267
+    assert not o["unknown_lines"] and o["gross_margin_cents"] == 3290 - 914
+    assert p["pub_each_cents"] == 30000 and o["ship_cents"] == 10000      # 600 € / 2 commandes ; 200 € / 2 commandes
+    assert o["net_cents"] == 3290 - 914 - o["card_cents"] - o["urssaf_cents"] - o["tax_cents"] - 10000 - 30000
+    other = next(x for x in p["orders"] if x["name"] == "#1978")
+    assert other["unknown_lines"] and p["unknown_titles"][0]["title"] == "Plante Inconnue"

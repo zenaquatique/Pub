@@ -52,6 +52,13 @@ CREATE TABLE IF NOT EXISTS urssaf_declared(
   month TEXT PRIMARY KEY, total_cents INTEGER NOT NULL);   -- montant réellement déclaré/prélevé par l'URSSAF (prime sur le calcul)
 CREATE TABLE IF NOT EXISTS amex_statements(
   end_date TEXT PRIMARY KEY, due_cents INTEGER NOT NULL, debit_cents INTEGER, credit_cents INTEGER);
+CREATE TABLE IF NOT EXISTS products(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, aliases TEXT NOT NULL DEFAULT '',
+  units_per_pot INTEGER NOT NULL DEFAULT 1, pot_cost_cents INTEGER, unit_cost_cents INTEGER NOT NULL DEFAULT 0,
+  price_cents INTEGER);
+CREATE TABLE IF NOT EXISTS order_lines(
+  order_id TEXT NOT NULL, line_no INTEGER NOT NULL, title TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 1,
+  price_cents INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(order_id, line_no));
 CREATE TABLE IF NOT EXISTS category_rules(
   id INTEGER PRIMARY KEY, keyword TEXT NOT NULL, category TEXT NOT NULL,
   kind TEXT NOT NULL DEFAULT 'depense');
@@ -171,10 +178,20 @@ def _migrate(con):
         con.execute("ALTER TABLE transactions ADD COLUMN account TEXT NOT NULL DEFAULT 'Banque Populaire'")
 
 
+def _migrate_orders(con):
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(orders)")}
+    for c in ("shipping_cents", "discount_cents"):
+        if c not in cols:
+            con.execute(f"ALTER TABLE orders ADD COLUMN {c} INTEGER NOT NULL DEFAULT 0")
+
+
 def init():
     with db() as con:
         con.executescript(SCHEMA)
         _migrate(con)
+        _migrate_orders(con)
+        from . import products
+        products.seed(con)
         if not con.execute("SELECT 1 FROM category_rules LIMIT 1").fetchone():
             con.executemany(
                 "INSERT INTO category_rules(keyword,category,kind) VALUES(?,?,?)",

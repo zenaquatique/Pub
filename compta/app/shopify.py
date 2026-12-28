@@ -99,6 +99,16 @@ def store_order(con, o: dict):
         "refunded_cents=excluded.refunded_cents,status=excluded.status",
         (str(o["id"]), o.get("name"), paid, _d(o.get("created_at")), gross, 0, status,
          f"{cust.get('first_name','')} {cust.get('last_name','')}".strip()))
+    ship = sum(round(float(x.get("price") or 0) * 100) for x in o.get("shipping_lines", []) or [])
+    con.execute("UPDATE orders SET shipping_cents=?, discount_cents=? WHERE id=?",
+                (ship, round(float(o.get("total_discounts") or 0) * 100), str(o["id"])))
+    lines = [{"title": li.get("name") or li.get("title") or "", "qty": int(li.get("quantity") or 1),
+              "price_cents": round(float(li.get("price") or 0) * 100)} for li in o.get("line_items", []) or []]
+    if lines:
+        con.execute("DELETE FROM order_lines WHERE order_id=?", (str(o["id"]),))
+        for i, ln in enumerate(lines):
+            con.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES(?,?,?,?,?)",
+                        (str(o["id"]), i, ln["title"], ln["qty"], ln["price_cents"]))
     total_ref = 0
     for rf in o.get("refunds", []) or []:
         cents = sum(round(float(t.get("amount") or 0) * 100)
@@ -117,7 +127,7 @@ def sync_orders(con, since: str | None = None) -> int:
     with _client() as c:
         params = {"status": "any", "limit": 250, "updated_at_min": f"{since}T00:00:00+01:00",
                   "fields": "id,name,created_at,processed_at,total_price,financial_status,"
-                            "cancelled_at,test,customer,refunds,transactions"}
+                            "cancelled_at,test,customer,refunds,transactions,line_items,total_discounts,shipping_lines"}
         for o in _paginate(c, _base() + "/orders.json", params, "orders"):
             store_order(con, o)
             n += 1

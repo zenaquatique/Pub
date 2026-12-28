@@ -18,6 +18,11 @@ ALIASES = {
     "total": ("total",),
     "refunded": ("refunded amount", "montant rembourse"),
     "email": ("email", "e mail"),
+    "item": ("lineitem name", "nom de l article", "nom de l'article", "nom de larticle"),
+    "qty": ("lineitem quantity", "quantite de l article", "quantite de larticle", "quantite"),
+    "price": ("lineitem price", "prix de l article", "prix de larticle"),
+    "shipping": ("shipping", "expedition", "frais de port", "frais d expedition"),
+    "discount": ("discount amount", "montant de la reduction", "reduction"),
     "customer": ("billing name", "nom de facturation", "shipping name", "nom de livraison"),
 }
 
@@ -41,6 +46,13 @@ def parse_orders(text: str) -> list[dict]:
         raise ValueError("Format non reconnu : colonnes Name / Total / Paid at (ou Created at) introuvables. "
                          "Exportez « Toutes les commandes » au format CSV.")
     get = lambda r, k: r[c[k]].strip() if c[k] is not None and c[k] < len(r) else ""
+    lines_by: dict[str, list] = {}
+    for r in rows[1:]:      # une ligne de fichier = un article ; le nom de commande est répété
+        nm, title = get(r, "name"), get(r, "item")
+        if nm and title:
+            q = get(r, "qty")
+            lines_by.setdefault(nm, []).append({"title": title, "qty": int(float(q)) if q.replace(".", "", 1).isdigit() else 1,
+                                                "price_cents": bank.parse_amount(get(r, "price")) or 0})
     out, seen = [], set()
     for r in rows[1:]:
         name = get(r, "name")
@@ -57,8 +69,20 @@ def parse_orders(text: str) -> list[dict]:
             continue
         out.append({"name": name, "date": d, "gross_cents": total,
                     "refunded_cents": bank.parse_amount(get(r, "refunded")) or 0,
-                    "customer": get(r, "customer")[:80]})
+                    "customer": get(r, "customer")[:80],
+                    "shipping_cents": bank.parse_amount(get(r, "shipping")) or 0,
+                    "discount_cents": abs(bank.parse_amount(get(r, "discount")) or 0),
+                    "lines": lines_by.get(name, [])})
     return out
+
+
+def _store_lines(con, order_id: str, lines: list[dict]):
+    if not lines:
+        return
+    con.execute("DELETE FROM order_lines WHERE order_id=?", (order_id,))
+    for i, ln in enumerate(lines):
+        con.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES(?,?,?,?,?)",
+                    (order_id, i, ln["title"], ln["qty"], ln["price_cents"]))
 
 
 def import_orders(con, orders: list[dict]) -> dict:
@@ -69,15 +93,22 @@ def import_orders(con, orders: list[dict]) -> dict:
             continue
         oid = "csv:" + o["name"]
         exists = con.execute("SELECT 1 FROM orders WHERE id=?", (oid,)).fetchone()
-        # Si la commande est déjà connue via l'API Shopify (même numéro), on ne la double pas.
-        if con.execute("SELECT 1 FROM orders WHERE name=? AND id NOT LIKE 'csv:%'", (o["name"],)).fetchone():
+        # Si la commande est déjà connue via l'API Shopify (même numéro), on ne la double pas (mais on complète ses lignes).
+        api_row = con.execute("SELECT id FROM orders WHERE name=? AND id NOT LIKE 'csv:%'", (o["name"],)).fetchone()
+        if api_row:
+            _store_lines(con, api_row["id"], o.get("lines", []))
+            con.execute("UPDATE orders SET shipping_cents=?, discount_cents=? WHERE id=?",
+                        (o.get("shipping_cents", 0), o.get("discount_cents", 0), api_row["id"]))
             skipped += 1
             continue
         con.execute(
-            "INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) "
-            "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET paid_date=excluded.paid_date,"
-            "gross_cents=excluded.gross_cents,refunded_cents=excluded.refunded_cents",
-            (oid, o["name"], o["date"], o["date"], o["gross_cents"], o["refunded_cents"], "paid", o["customer"]))
+            "INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer,shipping_cents,discount_cents) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET paid_date=excluded.paid_date,"
+            "gross_cents=excluded.gross_cents,refunded_cents=excluded.refunded_cents,"
+            "shipping_cents=excluded.shipping_cents,discount_cents=excluded.discount_cents",
+            (oid, o["name"], o["date"], o["date"], o["gross_cents"], o["refunded_cents"], "paid", o["customer"],
+             o.get("shipping_cents", 0), o.get("discount_cents", 0)))
+        _store_lines(con, oid, o.get("lines", []))
         con.execute("DELETE FROM refunds WHERE id=?", ("csv:r:" + o["name"],))
         if o["refunded_cents"]:
             # L'export ne donne pas la date du remboursement : imputé à la date de paiement (approximation).
@@ -85,7 +116,8 @@ def import_orders(con, orders: list[dict]) -> dict:
                         ("csv:r:" + o["name"], oid, o["date"], o["refunded_cents"]))
         updated += bool(exists)
         added += not exists
-    return {"added": added, "updated": updated, "skipped": skipped, "orders_in_file": len(orders)}
+    return {"added": added, "updated": updated, "skipped": skipped, "orders_in_file": len(orders),
+            "with_lines": sum(1 for o in orders if o.get("lines"))}
 
 
 def is_monthly_report(text: str) -> bool:

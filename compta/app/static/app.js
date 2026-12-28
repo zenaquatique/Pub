@@ -19,7 +19,7 @@ async function api(path, opts = {}) {
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // ---------- Navigation ----------
-const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
@@ -240,13 +240,75 @@ async function pVentes(el) {
       ? `<div class="alert info">Frais Shopify Payments importés : ${r.payouts} versement(s), frais réels ${eur(r.fees_cents)}, ajustements ${eur(-r.adjustments_cents)}. Ils remplacent l'estimation des frais de carte.</div>`
       : r.kind === "rapport mensuel"
       ? `<div class="alert info">Rapport mensuel importé : ${r.months} mois, total ${eur(r.total_cents)} (${r.added} nouveau(x), ${r.updated} mis à jour).</div>`
-      : `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant l'historique ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier.</div>`; load();
+      : `<div class="alert info">${r.added} commande(s) ajoutée(s), ${r.updated} mise(s) à jour, ${r.skipped} ignorée(s) (avant l'historique ou déjà connues). ${r.orders_in_file} commande(s) payée(s) dans le fichier, dont ${r.with_lines ?? 0} avec le détail des articles (onglet Rentabilité).</div>`; load();
   });
   if ($("#vs")) $("#vs").onclick = guard(async () => { $("#vs").disabled = true; try {
     const r = await api("/shopify/sync", {method: "POST"});
     $("#vr").innerHTML = `<div class="alert info">${r.orders} commande(s) synchronisée(s), ${r.payouts ?? 0} versement(s), ${r.matched} rapproché(s).${r.payouts_error ? " Versements : " + esc(r.payouts_error) : ""}</div>`; load();
   } finally { $("#vs").disabled = false; } });
   load();
+}
+
+// ---------- Rentabilité par commande ----------
+async function pRent(el) {
+  if (!el.dataset.m) el.dataset.m = MONTH;
+  const [r, prods] = await Promise.all([api("/profit?month=" + el.dataset.m), api("/products")]);
+  const cls = v => v < 0 ? "neg" : "pos";
+  const rows = r.orders.map(o => `<tr class="oc" data-o="${esc(o.id)}" style="cursor:pointer"><td>${dfr(o.date)}</td><td><b>${esc(o.name)}</b> ${o.lines_missing ? '<span class="tag bad">sans articles</span>' : o.unknown_lines ? '<span class="tag bad">coût inconnu</span>' : ""}</td>
+      <td class="n">${eur(o.revenue_cents)}</td><td class="n">${eur(o.cogs_cents)}</td><td class="n ${cls(o.net_cents)}"><b>${eur(o.net_cents)}</b></td><td class="n ${cls(o.net_cents)}">${o.net_pct} %</td></tr>
+    <tr class="od" data-o="${esc(o.id)}" hidden><td colspan="6" style="background:#f6f9fa">
+      <div class="tw"><table><tr><th>Article</th><th class="n">Qté</th><th class="n">Prix vendu</th><th class="n">Coût unité</th><th class="n">Coût total</th></tr>
+        ${o.lines.map(l => `<tr><td>${esc(l.title)}${l.product ? "" : ' <span class="tag bad">produit inconnu</span>'}${l.product && !l.known ? ' <span class="tag bad">coût à saisir</span>' : ""}</td><td class="n">${l.qty}</td><td class="n">${eur(l.price_cents)}</td><td class="n">${eur(l.unit_cost_cents)}</td><td class="n">${eur(l.cost_cents)}</td></tr>`).join("") || '<tr><td colspan="5" class="mut">Pas de détail d\'articles pour cette commande : réimporte l\'export des commandes dans « Ventes Shopify ».</td></tr>'}</table></div>
+      <table style="max-width:30rem"><tr><td>Encaissé (dont ${eur(o.shipping_paid_cents)} de port payé par le client)</td><td class="n"><b>${eur(o.revenue_cents)}</b></td></tr>
+        <tr><td>− Coût des produits</td><td class="n">${eur(o.cogs_cents)}</td></tr>
+        <tr><td><b>= Marge brute</b></td><td class="n"><b>${eur(o.gross_margin_cents)}</b></td></tr>
+        <tr><td>− Frais de carte (estimés)</td><td class="n">${eur(o.card_cents)}</td></tr>
+        <tr><td>− URSSAF</td><td class="n">${eur(o.urssaf_cents)}</td></tr>
+        <tr><td>− Provision impôt</td><td class="n">${eur(o.tax_cents)}</td></tr>
+        <tr><td>− Envoi + emballage (moyenne)</td><td class="n">${eur(o.ship_cents)}</td></tr>
+        <tr><td>− Part de publicité</td><td class="n">${eur(o.pub_cents)}</td></tr>
+        <tr><th>= Bénéfice net de la commande</th><th class="n ${cls(o.net_cents)}">${eur(o.net_cents)} (${o.net_pct} %)</th></tr></table></td></tr>`).join("");
+  const unk = r.unknown_titles.map(u => `<tr><td>${esc(u.title)}</td><td class="n">${u.qty}</td><td><input data-uc="${esc(u.title)}" placeholder="Coût unité €" size="8" inputmode="decimal"></td><td><button class="sec" data-ua="${esc(u.title)}">Ajouter</button></td></tr>`).join("");
+  el.innerHTML = `<div class="card"><div class="row"><input type="month" id="rm" value="${r.month}" style="max-width:11rem">
+      <span class="mut">${r.count} commande(s). Touche une commande pour voir le détail.</span></div></div>
+    <div class="grid">
+      <div class="card kpi"><div class="l">CA encaissé</div><div class="v">${eur(r.revenue_cents)}</div></div>
+      <div class="card kpi"><div class="l">Marge brute (après coût des produits)</div><div class="v">${eur(r.gross_margin_cents)}</div><div class="l">produits : ${eur(r.cogs_cents)}</div></div>
+      <div class="card kpi"><div class="l">Bénéfice net des commandes</div><div class="v ${cls(r.net_cents)}">${eur(r.net_cents)}</div><div class="l">${r.net_pct} % du CA · ${eur(r.avg_net_cents)} par commande</div></div>
+      <div class="card kpi"><div class="l">Commandes à perte</div><div class="v ${r.loss_count ? "neg" : "pos"}">${r.loss_count}</div></div></div>
+    ${r.no_lines ? `<div class="alert warn">${r.no_lines} commande(s) sans détail d'articles : leur coût produit n'est pas compté. Réimporte l'export « Toutes les commandes » (Ventes Shopify) pour les compléter.</div>` : ""}
+    <div class="card"><h2>Commandes</h2><div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${rows || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
+      <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi et emballage moyens (${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></div>
+    ${unk ? `<div class="card"><h2>Produits sans coût</h2><p class="mut">Ces articles n'ont pas de prix d'achat : leur coût est compté à 0 €. Saisis-le pour fiabiliser le calcul.</p><div class="tw"><table><tr><th>Article</th><th class="n">Qté</th><th>Coût d'une unité</th><th></th></tr>${unk}</table></div></div>` : ""}
+    <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
+      <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
+      ${prods.map(p => `<tr data-p="${p.id}"><td><input data-f="name" value="${esc(p.name)}" size="22"><br><input data-f="aliases" value="${esc(p.aliases)}" size="22" placeholder="autres noms Shopify, séparés par des virgules" class="mut"></td>
+        <td class="n"><input data-f="units" value="${p.units_per_pot}" size="3" inputmode="numeric"></td>
+        <td class="n"><input data-f="pot" value="${p.pot_cost_cents != null ? p.pot_cost_cents / 100 : ""}" size="5" inputmode="decimal"></td>
+        <td class="n"><input data-f="unit" value="${p.pot_cost_cents != null ? "" : p.unit_cost_cents / 100}" placeholder="${p.pot_cost_cents != null ? (p.unit_cost_calc_cents / 100).toFixed(2) : ""}" size="5" inputmode="decimal"></td>
+        <td class="n"><input data-f="price" value="${p.price_cents != null ? p.price_cents / 100 : ""}" size="5" inputmode="decimal"></td>
+        <td><button class="sec" data-sp="${p.id}">Enregistrer</button> <button class="sec" data-dp="${p.id}">✕</button></td></tr>`).join("")}</table></div>
+      <h3>Ajouter un produit</h3><div class="row" style="flex-wrap:wrap"><input id="np" placeholder="Nom (comme sur Shopify)" style="flex:1;min-width:10rem">
+        <input id="nu" placeholder="Unités / pot" size="6" value="1" inputmode="numeric"><input id="npc" placeholder="Coût du pot €" size="8" inputmode="decimal">
+        <input id="nuc" placeholder="ou coût unité €" size="8" inputmode="decimal"><input id="npp" placeholder="Prix vente €" size="8" inputmode="decimal"><button class="pri" id="nb">Ajouter</button></div>
+      <p class="mut" style="font-size:.85rem">Si tu renseignes un coût de pot, le coût d'une unité est calculé (coût du pot ÷ unités par pot). Sinon saisis directement le coût d'une unité.</p></details></div>`;
+  const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
+  $("#rm").onchange = () => { el.dataset.m = $("#rm").value || MONTH; MONTH = el.dataset.m; pRent(el); };
+  el.querySelectorAll("tr.oc").forEach(tr => tr.onclick = () => el.querySelectorAll(`tr.od[data-o="${CSS.escape(tr.dataset.o)}"]`).forEach(d => d.hidden = !d.hidden));
+  el.querySelectorAll("[data-ua]").forEach(b => b.onclick = guard(async () => {
+    const t = b.dataset.ua, v = num(el.querySelector(`[data-uc="${CSS.escape(t)}"]`).value);
+    if (v == null) return toast("Saisis un coût");
+    await api("/products", {method: "POST", json: {name: t, units_per_pot: 1, unit_cost: v}}); toast("Ajouté"); pRent(el); }));
+  el.querySelectorAll("[data-sp]").forEach(b => b.onclick = guard(async () => {
+    const tr = b.closest("tr"), f = k => tr.querySelector(`[data-f="${k}"]`).value;
+    await api("/products", {method: "POST", json: {name: f("name"), aliases: f("aliases"), units_per_pot: parseInt(f("units")) || 1,
+      pot_cost: num(f("pot")), unit_cost: num(f("unit")), price: num(f("price"))}}); toast("Enregistré"); pRent(el); }));
+  el.querySelectorAll("[data-dp]").forEach(b => b.onclick = guard(async () => {
+    if (!confirm("Supprimer ce produit ?")) return;
+    await api("/products/" + b.dataset.dp, {method: "DELETE"}); pRent(el); }));
+  $("#nb").onclick = guard(async () => {
+    await api("/products", {method: "POST", json: {name: $("#np").value, units_per_pot: parseInt($("#nu").value) || 1,
+      pot_cost: num($("#npc").value), unit_cost: num($("#nuc").value), price: num($("#npp").value)}}); toast("Ajouté"); pRent(el); });
 }
 
 // ---------- Rapports ----------

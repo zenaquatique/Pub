@@ -377,7 +377,7 @@ async function pDepot(el) {
       res.errors.push(...r.errors);
       $("#ptr").innerHTML = ok(`${Math.min(i + 15, fs.length)} / ${fs.length} fichiers traités…`);
     }
-    $("#ptr").innerHTML = ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) + (res.notes || []).map(n => ok(esc(n))).join("") + res.errors.map(e => ko(esc(e))).join(""); showShip();
+    $("#ptr").innerHTML = (res.parcels || !(res.notes || []).length ? ok(`${res.added} colis ajouté(s) sur ${res.parcels} lu(s) (${eur(res.total_cents)}), dont ${res.matched} rattaché(s) à une commande${res.unassigned ? ` et ${res.unassigned} sans commande reconnue (à rattacher dans l'onglet Rentabilité, carte « Frais de port réels »)` : ""}.`) : "") + (res.notes || []).map(n => ok(esc(n))).join("") + res.errors.map(e => ko(esc(e))).join(""); showShip();
   }); });
 
   $("#lpb").onclick = guard(async () => {

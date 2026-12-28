@@ -599,3 +599,15 @@ def test_order_profitability(con):
     assert p2["fixed_cents"] == 4000 and p2["full_net_cents"] == p2["net_cents"] - 4000
     other = next(x for x in p["orders"] if x["name"] == "#1978")
     assert other["unknown_lines"] and p["unknown_titles"][0]["title"] == "Plante Inconnue" and p["unknown_titles"][0]["pid"] is None
+
+
+def test_health_ratios(con):
+    from app import health
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('o1','#1','2026-12-05','2026-12-05',100000,0,'paid','')")
+    for i, (cat, amt) in enumerate((("Publicite", 20000), ("Frais d'expedition", 15000), ("Achats de marchandises", 30000), ("Logiciels et abonnements", 10000))):
+        con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES(?,?,?,?,?,?,?)", (f"h{i}", "2026-12-10", "x", -amt, cat, "depense", "x"))
+    r = health.month_ratios(con, 2026, 12)
+    assert r["marketing_pct"] == 20 and r["logistics_pct"] == 15 and r["fixed_pct"] == 10 and r["gross_pct"] == 70
+    assert r["basis"] == "acheté" and r["status"]["marketing"] == "good" and r["status"]["gross"] == "good"
+    y = health.year_health(con, 2026)
+    assert y["total"]["ca_cents"] == 100000 and y["months"][0]["month"] == "2026-12"

@@ -19,7 +19,7 @@ async function api(path, opts = {}) {
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // ---------- Navigation ----------
-const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+const PAGES = {dash: ["Tableau de bord", pDash], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], sante: ["Santé", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   ventes: ["Ventes Shopify", pVentes], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
@@ -324,6 +324,23 @@ async function pRent(el) {
   $("#nb").onclick = guard(async () => {
     await api("/products", {method: "POST", json: {name: $("#np").value, units_per_pot: parseInt($("#nu").value) || 1,
       pot_cost: num($("#npc").value), unit_cost: num($("#nuc").value), price: num($("#npp").value)}}); toast("Ajouté"); pRent(el); });
+}
+
+// ---------- Santé de la boutique (ratios vs repères e-commerce) ----------
+async function pSante(el) {
+  const h = await api("/health?year=" + YEAR);
+  const col = st => st === "good" ? "#16a34a" : st === "mid" ? "#d97706" : "#dc2626";
+  const cell = (v, st) => `<td class="n" style="color:${col(st)}"><b>${v} %</b></td>`;
+  const t = h.total;
+  const kpi = (k, key, v) => `<div class="card kpi"><div class="l">${h.bench[k].label}</div><div class="v" style="color:${col(t.status[k])}">${v} %</div><div class="l">${h.bench[k].note}</div></div>`;
+  el.innerHTML = `<div class="card"><div class="row">${yearPicker()}<span class="mut">Ratios en % du CA, comparés aux repères e-commerce. Vert = dans le repère, orange = moyen, rouge = à corriger.</span></div></div>` + (!t ? '<div class="card"><p class="mut">Pas encore de CA cette année.</p></div>' : `
+    <div class="grid">${kpi("gross", "gross_pct", t.gross_pct)}${kpi("marketing", "marketing_pct", t.marketing_pct)}${kpi("logistics", "logistics_pct", t.logistics_pct)}${kpi("net", "net_pct", t.net_pct)}</div>
+    ${h.tips.length ? `<div class="card"><h2>À surveiller</h2>${h.tips.map(x => `<p><b>${esc(x.label)}</b> : ${x.pct} % du CA, repère ${x.target} % maximum. Revenir au repère te ferait gagner environ <b class="pos">${eur(x.gain_cents)}</b> sur l'année.</p>`).join("")}</div>` : ""}
+    <div class="card"><h2>Mois par mois</h2><div class="tw"><table><tr><th>Mois</th><th class="n">CA</th><th class="n">Marge brute</th><th class="n">Marketing</th><th class="n">Logistique</th><th class="n">Frais fixes</th><th class="n">Net</th></tr>
+      ${h.months.map(m => `<tr><td>${MOIS[+m.month.slice(5) - 1]}${m.basis === "vendu" ? ' <span class="tag good" title="Coût produits = stock vendu">vendu</span>' : ""}</td><td class="n">${eur(m.ca_cents)}</td>${cell(m.gross_pct, m.status.gross)}${cell(m.marketing_pct, m.status.marketing)}${cell(m.logistics_pct, m.status.logistics)}<td class="n">${m.fixed_pct} %</td>${cell(m.net_pct, m.status.net)}</tr>`).join("")}
+      <tr><th>Année</th><th class="n">${eur(t.ca_cents)}</th><th class="n" style="color:${col(t.status.gross)}">${t.gross_pct} %</th><th class="n" style="color:${col(t.status.marketing)}">${t.marketing_pct} %</th><th class="n" style="color:${col(t.status.logistics)}">${t.logistics_pct} %</th><th class="n">${t.fixed_pct} %</th><th class="n" style="color:${col(t.status.net)}">${t.net_pct} %</th></tr></table></div>
+      <p class="mut" style="font-size:.85rem">Net = CA − coût des produits − marketing − logistique et frais de paiement − frais fixes − URSSAF − provision d'impôt (${eur(t.net_cents)} sur l'année). Le coût des produits est le stock <b>vendu</b> quand le détail des commandes est connu (mois marqués « vendu »), sinon le stock <b>acheté</b> : un mois avec un gros achat paraît alors très mauvais, et le suivant très bon. Regarde surtout la ligne « Année ».</p></div>`);
+  bindYear(el, pSante);
 }
 
 // ---------- Rapports ----------

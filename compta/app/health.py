@@ -1,0 +1,63 @@
+"""Santé financière : ratios mensuels de la boutique comparés aux repères e-commerce (en % du CA)."""
+from . import fiscal, profit, treasury
+
+# métrique : (libellé, sens, seuil « bon », seuil « moyen »)  — sens "min" : plus haut = mieux ; "max" : plus bas = mieux
+BENCH = {
+    "gross": ("Marge brute", "min", 55, 50, "repère 55–70 %"),
+    "marketing": ("Marketing", "max", 25, 30, "repère 15–25 %"),
+    "logistics": ("Logistique + paiement", "max", 20, 25, "repère 15–20 %"),
+    "net": ("Marge nette", "min", 18, 10, "repère 18–26 %"),
+}
+
+
+def status(key: str, v: float) -> str:
+    _, sens, good, mid, _ = BENCH[key]
+    if sens == "min":
+        return "good" if v >= good else "mid" if v >= mid else "bad"
+    return "good" if v <= good else "mid" if v <= mid else "bad"
+
+
+def month_ratios(con, year: int, month: int) -> dict | None:
+    s = fiscal.month_summary(con, year, month)
+    ca = s["ca"]
+    if ca <= 0:
+        return None
+    by = {"stock": 0, "pub": 0, "logistics": 0, "fixed": 0}
+    for e in s["expenses"]:
+        env = treasury._env(e["category"])
+        k = {"stock": "stock", "pub": "pub", "logistique": "logistics", "paiement": "logistics", "fixe": "fixed"}.get(env)
+        if k:
+            by[k] += e["cents"]
+    pm = profit.month_profit(con, year, month)
+    sold = pm["count"] > 0 and pm["no_lines"] == 0 and not pm["unknown_titles"]
+    cogs = pm["cogs_cents"] if sold else by["stock"]          # stock vendu si le détail des commandes est connu, sinon stock acheté
+    tax = round(ca * float(fiscal.get_settings(con).get("tax_provision_pct", 3)) / 100)
+    levies = s["prelevements_total"]
+    net = ca - cogs - by["pub"] - by["logistics"] - by["fixed"] - levies - tax
+    pct = lambda v: round(v / ca * 100, 1)
+    r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "cogs_cents": cogs,
+         "gross_pct": pct(ca - cogs), "marketing_pct": pct(by["pub"]), "logistics_pct": pct(by["logistics"]),
+         "fixed_pct": pct(by["fixed"]), "levies_pct": pct(levies + tax), "net_cents": net, "net_pct": pct(net)}
+    r["status"] = {"gross": status("gross", r["gross_pct"]), "marketing": status("marketing", r["marketing_pct"]),
+                   "logistics": status("logistics", r["logistics_pct"]), "net": status("net", r["net_pct"])}
+    return r
+
+
+def year_health(con, year: int) -> dict:
+    months = [r for m in range(1, 13) if (r := month_ratios(con, year, m))]
+    ca = sum(m["ca_cents"] for m in months)
+    if not ca:
+        return {"year": year, "months": [], "total": None, "bench": {k: {"label": v[0], "note": v[4]} for k, v in BENCH.items()}}
+    w = lambda k: round(sum(m[k] * m["ca_cents"] for m in months) / ca, 1)     # moyenne pondérée par le CA
+    tot = {"ca_cents": ca, "gross_pct": w("gross_pct"), "marketing_pct": w("marketing_pct"), "logistics_pct": w("logistics_pct"),
+           "fixed_pct": w("fixed_pct"), "levies_pct": w("levies_pct"), "net_cents": sum(m["net_cents"] for m in months),
+           "net_pct": round(sum(m["net_cents"] for m in months) / ca * 100, 1)}
+    tot["status"] = {k: status(k, tot[f"{k}_pct"] if k != "marketing" else tot["marketing_pct"]) for k in ("gross", "marketing", "logistics", "net")}
+    # gain annuel si la métrique revenait au repère haut
+    tips = []
+    for k, key in (("logistics", "logistics_pct"), ("marketing", "marketing_pct")):
+        over = tot[key] - BENCH[k][2]
+        if over > 0:
+            tips.append({"metric": k, "label": BENCH[k][0], "pct": tot[key], "target": BENCH[k][2], "gain_cents": round(ca * over / 100)})
+    return {"year": year, "months": months, "total": tot, "tips": tips,
+            "bench": {k: {"label": v[0], "note": v[4]} for k, v in BENCH.items()}}

@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
+from . import health, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -429,6 +429,12 @@ def profit_month(month: str, uid: int = Auth):
         raise HTTPException(400, "Mois invalide (AAAA-MM)")
     with db.db() as con:
         return profit.month_profit(con, y, m)
+
+
+@app.get("/api/health")
+def health_year(year: int, uid: int = Auth):
+    with db.db() as con:
+        return health.year_health(con, year)
 
 
 class ProductIn(BaseModel):

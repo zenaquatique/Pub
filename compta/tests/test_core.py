@@ -733,5 +733,6 @@ def test_laposte_list_paste(con):
     assert r["matched_invoice"] == 3 and r["created"] == 0 and r["attached"] == 2 and r["named_only"] == 1
     got = dict(con.execute("SELECT recipient, order_name FROM shipments").fetchall())
     assert got["Jean Dupont"] == "#4001" and got["Marie Martin"] == "#4002" and not got["Marie Inconnue"]   # « Marie » seule est ambiguë, pas rattachée
-    assert shipping.import_laposte_list(con, items)["skipped"] == 3                                        # re-collage : rien de doublé
+    r2 = shipping.import_laposte_list(con, items)                                                          # re-collage : rien de doublé, on retente seulement le non rattaché
+    assert r2["skipped"] == 2 and r2["attached"] == 0 and r2["why"] == {"aucun client ne porte ce nom": 1}
     assert con.execute("SELECT COUNT(*) FROM shipments").fetchone()[0] == 3

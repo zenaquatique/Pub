@@ -368,7 +368,7 @@ async function pDepot(el) {
     const t = $("#lpt").value.trim(); if (!t) return toast("Colle d'abord le texte de la page La Poste");
     $("#lpb").disabled = true; try {
       const r = await api("/shipping/laposte-list", {method: "POST", json: {text: t}});
-      $("#lpr").innerHTML = ok(`${r.read} colis lus : <b>${r.attached}</b> rattachés à une commande par le nom du client, <b>${r.named_only}</b> avec leur nom mais sans commande sûre (à choisir dans Rentabilité), ${r.skipped} déjà connus. Rapprochés des factures : ${r.matched_invoice}${r.created ? `, ajoutés car absents des factures : ${r.created}` : ""}.`);
+      $("#lpr").innerHTML = ok(`${r.read} colis lus : <b>${r.attached}</b> rattachés à une commande par le nom du client, <b>${r.named_only}</b> avec leur nom mais sans commande sûre (à choisir dans Rentabilité), ${r.skipped} déjà connus. Rapprochés des factures : ${r.matched_invoice}${r.created ? `, ajoutés car absents des factures : ${r.created}` : ""}.` + (Object.keys(r.why || {}).length ? `<br>Pourquoi pas de commande : ${Object.entries(r.why).map(([k, v]) => `${v} × ${esc(k)}`).join(" · ")}.` : ""));
       $("#lpt").value = "";
     } finally { $("#lpb").disabled = false; } });
   $("#rcb").onclick = guard(async () => { const fs = files("rc"); if (!fs) return; await busy("rc", async () => {

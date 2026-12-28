@@ -304,53 +304,71 @@ def _name_key(s: str) -> set[str]:
     return {t for t in products.norm(s).split() if len(t) > 1}
 
 
-def _order_for_name(con, name: str, date: str) -> str | None:
+def _order_for_name(con, name: str, date: str) -> tuple[str | None, str]:
     """Commande Shopify sans colis, payée dans les 30 jours avant le colis, dont le client a les mêmes mots que le destinataire.
-    Un seul résultat : sinon None (choix laissé à l'utilisateur)."""
+    Renvoie (commande, raison) : commande seulement si un seul résultat ; sinon la raison de l'échec."""
     key = _name_key(name)
     if not key:
-        return None
-    hits = []
+        return None, "nom vide"
+    hits, cands, nameless = [], 0, 0
     for o in con.execute("SELECT o.name, o.customer FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-30 day') "
                          "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)", (date, date)):
+        cands += 1
         ck = _name_key(o["customer"] or "")
-        if ck and (key <= ck or ck <= key):
+        if not ck:
+            nameless += 1
+        elif key <= ck or ck <= key:
             hits.append(o["name"])
-    return hits[0] if len(hits) == 1 else None
+    if len(hits) == 1:
+        return hits[0], ""
+    if len(hits) > 1:
+        return None, "plusieurs commandes au même nom"
+    if not cands:
+        return None, "aucune commande sans colis dans les 30 jours avant"
+    if nameless == cands:
+        return None, "les commandes n'ont pas de nom de client"
+    return None, "aucun client ne porte ce nom"
 
 
 def import_laposte_list(con, items: list[dict]) -> dict:
     """Rattache les colis La Poste (déjà importés par facture, sinon créés ici) à leur destinataire, puis à la commande Shopify
-    quand le nom du client est sans ambiguïté."""
-    r = {"read": len(items), "matched_invoice": 0, "created": 0, "attached": 0, "named_only": 0, "skipped": 0}
+    quand le nom du client est sans ambiguïté. Recoller la même page retente les colis encore sans commande."""
+    r = {"read": len(items), "matched_invoice": 0, "created": 0, "attached": 0, "named_only": 0, "skipped": 0, "why": {}}
     for it in items:
-        if con.execute("SELECT 1 FROM shipments WHERE lp_order=? AND recipient=? AND cost_cents=?", (it["lp_order"], it["name"], it["cost_cents"])).fetchone():
-            r["skipped"] += 1                                   # déjà collé
-            continue
-        row = None
-        if it["lp_order"]:
-            row = con.execute("SELECT id FROM shipments WHERE lp_order=? AND cost_cents=? AND recipient='' ORDER BY id LIMIT 1", (it["lp_order"], it["cost_cents"])).fetchone()
-        if not row:                                             # facture importée avant : même date de commande, même prix
-            row = con.execute("SELECT id FROM shipments WHERE recipient='' AND source='La Poste' AND date=? AND cost_cents=? ORDER BY id LIMIT 1",
-                              (it["date"], it["cost_cents"])).fetchone()
-        if row:
-            sid = row["id"]
-            con.execute("UPDATE shipments SET recipient=?, lp_order=?, weight_g=COALESCE(weight_g,?) WHERE id=?", (it["name"], it["lp_order"], it["weight_g"], sid))
-            r["matched_invoice"] += 1
-        else:
-            ref = f"LPL:{it['lp_order']}:{products_norm(it['name'])}:{it['cost_cents']}"
-            if con.execute("SELECT 1 FROM shipments WHERE ref=?", (ref,)).fetchone():
-                r["skipped"] += 1
+        sid, fresh = None, False
+        known = con.execute("SELECT id, order_name FROM shipments WHERE lp_order=? AND recipient=? AND cost_cents=?",
+                            (it["lp_order"], it["name"], it["cost_cents"])).fetchone()
+        if known:
+            if con.execute("SELECT 1 FROM orders WHERE name=?", (known["order_name"],)).fetchone():
+                r["skipped"] += 1                                # déjà collé et rattaché
                 continue
-            sid = con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice,lp_order,recipient) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                              (ref, None, it["date"], it["carrier"] + " (La Poste)", it["weight_g"], it["cost_cents"], "La Poste liste", "", it["lp_order"], it["name"])).lastrowid
-            r["created"] += 1
-        order = _order_for_name(con, it["name"], it["date"])
+            sid = known["id"]                                    # déjà collé mais pas rattaché : on retente le nom
+        else:
+            row = None
+            if it["lp_order"]:
+                row = con.execute("SELECT id FROM shipments WHERE lp_order=? AND cost_cents=? AND recipient='' ORDER BY id LIMIT 1", (it["lp_order"], it["cost_cents"])).fetchone()
+            if not row:                                          # facture importée avant : même date de commande, même prix
+                row = con.execute("SELECT id FROM shipments WHERE recipient='' AND source='La Poste' AND date=? AND cost_cents=? ORDER BY id LIMIT 1",
+                                  (it["date"], it["cost_cents"])).fetchone()
+            if row:
+                sid = row["id"]
+                con.execute("UPDATE shipments SET recipient=?, lp_order=?, weight_g=COALESCE(weight_g,?) WHERE id=?", (it["name"], it["lp_order"], it["weight_g"], sid))
+                r["matched_invoice"] += 1
+            else:
+                ref = f"LPL:{it['lp_order']}:{products_norm(it['name'])}:{it['cost_cents']}"
+                if con.execute("SELECT 1 FROM shipments WHERE ref=?", (ref,)).fetchone():
+                    r["skipped"] += 1
+                    continue
+                sid = con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice,lp_order,recipient) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                  (ref, None, it["date"], it["carrier"] + " (La Poste)", it["weight_g"], it["cost_cents"], "La Poste liste", "", it["lp_order"], it["name"])).lastrowid
+                r["created"] += 1
+        order, why = _order_for_name(con, it["name"], it["date"])
         if order:
             con.execute("UPDATE shipments SET order_name=? WHERE id=?", (order, sid))
             r["attached"] += 1
         else:
             r["named_only"] += 1
+            r["why"][why] = r["why"].get(why, 0) + 1
     return r
 
 

@@ -44,6 +44,12 @@ SEED = [
     ("Hygrophila polysperma", "", 4, 1.96, 0, 1.50),
 ]
 
+# Ajouts ultérieurs : insérés une seule fois (une suppression par l'utilisateur reste définitive)
+SEED_V2 = [
+    ("Microsorium pteropus", "microsorium pteroptus", 2, 3.46, 0, 3.99),
+    ("Microsorium pteropus Trident", "microsorium pteroptus trident", 3, 3.46, 0, 3.99),
+]
+
 
 def norm(s: str) -> str:
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode().lower()
@@ -57,13 +63,19 @@ def unit_cost_cents(p) -> float:
     return float(p["unit_cost_cents"] or 0)
 
 
-def seed(con):
-    if con.execute("SELECT 1 FROM products LIMIT 1").fetchone():
-        return
-    for name, alias, units, pot, unit, price in SEED:
-        con.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents) VALUES(?,?,?,?,?,?)",
+def _insert(con, rows):
+    for name, alias, units, pot, unit, price in rows:
+        con.execute("INSERT OR IGNORE INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents) VALUES(?,?,?,?,?,?)",
                     (name, alias, units, round(pot * 100) if pot is not None else None, round(unit * 100),
                      round(price * 100) if price is not None else None))
+
+
+def seed(con):
+    if not con.execute("SELECT 1 FROM products LIMIT 1").fetchone():
+        _insert(con, SEED)
+    if not con.execute("SELECT 1 FROM settings WHERE key='products_seed_v2'").fetchone():
+        _insert(con, SEED_V2)
+        con.execute("INSERT INTO settings(key,value) VALUES('products_seed_v2','1')")
 
 
 class Catalog:

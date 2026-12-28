@@ -560,6 +560,9 @@ def test_product_matching():
     assert cat.match("Hygrophila corymbosa Compact")["name"] == "Hygrophila corymbosa Compact"
     assert cat.match("Rotala Rotundifolia - Pot de 7")["name"] == "Rotala rotundifolia"
     assert cat.match("Valisnéria spiralis")["name"] == "Vallisneria spiralis"
+    assert cat.match("Microsorium pteroptus:")["name"] == "Microsorium pteropus"
+    assert cat.match("Microsorium Pteropus Trident")["name"] == "Microsorium pteropus Trident"
+    assert abs(products.unit_cost_cents(cat.match("Microsorium pteropus Trident")) - 346 / 3) < 1e-6
     assert cat.match("Article totalement inconnu") is None
 
 

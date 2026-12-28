@@ -340,9 +340,15 @@ async function pDepot(el) {
   });
   const showMissing = guard(async () => {
     const rows = await api("/shipping/missing?month=" + $("#vm").value);
-    $("#vx").innerHTML = rows.length ? `<p><b>${rows.length}</b> commande(s) sans colis</p><table><tr><th>Commande</th><th>Date</th><th>Client</th><th class="n">Total</th><th class="n">Port payé</th></tr>` +
-      rows.map(o => `<tr><td>${esc(o.name)}</td><td>${dfr(o.paid_date)}</td><td>${esc(o.customer || "—")}</td><td class="n">${eur(o.gross_cents)}</td><td class="n">${eur(o.shipping_cents || 0)}</td></tr>`).join("") + "</table>"
+    $("#vx").innerHTML = rows.length ? `<p><b>${rows.length}</b> commande(s) sans colis</p><table><tr><th>Commande</th><th>Date</th><th>Client</th><th class="n">Total</th><th class="n">Port payé</th><th>Coût réel du colis (€ TTC)</th></tr>` +
+      rows.map(o => `<tr><td>${esc(o.name)}</td><td>${dfr(o.paid_date)}</td><td>${esc(o.customer || "—")}</td><td class="n">${eur(o.gross_cents)}</td><td class="n">${eur(o.shipping_cents || 0)}</td>
+        <td><input data-mc="${esc(o.name)}" inputmode="decimal" placeholder="ex. 5,49" style="width:5.5rem"> <button class="sec" data-ma="${esc(o.name)}">Ajouter</button></td></tr>`).join("") + "</table>"
       : '<p class="pos">Toutes les commandes de ce mois ont leur colis.</p>';
+    $("#vx").querySelectorAll("[data-ma]").forEach(b => b.onclick = guard(async () => {
+      const v = parseFloat(($("#vx").querySelector(`[data-mc="${b.dataset.ma}"]`).value || "").replace(",", "."));
+      if (!(v > 0)) return toast("Tape le coût réel du colis, en euros");
+      await api("/shipping/manual", {method: "POST", json: {order: b.dataset.ma, cost: v}}); toast(`Colis ajouté à ${b.dataset.ma}`); showMissing(); showShip();
+    }));
   });
   $("#vm").onchange = () => { showOrders(); showMissing(); }; showOrders(); showShip(); showMissing();
   const files = id => { const fs = [...$("#" + id + "f").files]; if (!fs.length) { toast("Choisis un ou plusieurs fichiers"); return null; } return fs; };

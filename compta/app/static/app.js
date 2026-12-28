@@ -28,7 +28,7 @@ async function render() {
   const root = $("#app");
   if (!ME) { try { ME = await api("/me"); } catch { return loginView(root); } }
   const cur = page();
-  root.innerHTML = `<header><h1>💧 ${esc(ME.company)} · Compta</h1><button id="out">Quitter</button></header>
+  root.innerHTML = `<header><h1>💧 ${esc(ME.company)} · Compta <small style="font-weight:400;font-size:.6rem;opacity:.6">v ${esc(ME.version || "?")}</small></h1><button id="out">Quitter</button></header>
     <nav>${Object.entries(PAGES).map(([k, [t]]) => `<a href="#${k}" class="${k === cur ? "on" : ""}">${t}</a>`).join("")}</nav>
     <main id="main">Chargement…</main>`;
   $("#out").onclick = guard(async () => { await api("/logout", {method: "POST"}); ME = null; render(); });
@@ -266,7 +266,9 @@ async function pRent(el) {
   if ($("#po")) $("#po").onclick = guard(async () => {
     if (!confirm("Supprimer tous les colis sans commande datés d'avant le début de l'historique ? Les colis rattachés à une commande ne sont pas touchés.")) return;
     const r = await api("/shipping/purge-old", {method: "POST"}); toast(`${r.deleted} colis supprimé(s)`); pRent(el); });
-  if ($("#aa")) $("#aa").onclick = guard(async () => { const r = await api("/shipping/auto-assign", {method: "POST"}); toast(`${r.assigned} colis rattaché(s), ${r.left} restant(s)`); pRent(el); });
+  if ($("#aa")) $("#aa").onclick = guard(async () => { const r = await api("/shipping/auto-assign", {method: "POST"});
+    const why = Object.entries(r.why || {}).map(([k, v]) => `${v} × ${k}`).join(" · ");
+    alert(`${r.assigned} colis rattaché(s), ${r.left} restant(s).` + (why ? `\n\nPourquoi les autres ne sont pas rattachés :\n${why}` : "")); pRent(el); });
   el.querySelectorAll("[data-as]").forEach(b => b.onclick = guard(async () => {
     const v = el.querySelector(`[data-ai="${b.dataset.as}"]`).value; if (!v) return toast("Saisis le numéro de commande");
     await api(`/shipping/${b.dataset.as}/assign`, {method: "POST", json: {order: v}}); toast("Rattaché"); pRent(el); }));

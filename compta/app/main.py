@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
+from . import version, health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -77,7 +77,7 @@ def logout(response: Response):
 def me(uid: int = Auth):
     with db.db() as con:
         u = con.execute("SELECT email FROM users WHERE id=?", (uid,)).fetchone()
-    return {"email": u["email"], "company": config.COMPANY_NAME,
+    return {"email": u["email"], "company": config.COMPANY_NAME, "version": version.VERSION,
             "shopify_configured": shopify.configured(),
             "gemini_configured": bool(config.GEMINI_API_KEY)}
 
@@ -585,7 +585,7 @@ def shipping_auto_assign(uid: int = Auth):
         a = shipping.auto_assign(con)
         b = shipping.assign_by_name(con)          # colis nommés (liste La Poste) : par nom du client, dans l'ordre des commandes
         left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL").fetchone()[0]
-        return {"assigned": a["assigned"] + b["attached"], "left": left}
+        return {"assigned": a["assigned"] + b["attached"], "left": left, "why": b["why"]}
 
 
 @app.post("/api/shipping/purge-old")

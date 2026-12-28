@@ -651,6 +651,10 @@ def put_settings(body: dict, uid: int = Auth):
                     raise HTTPException(400, "Date ACRE : AAAA-MM-JJ (ou vide)")
             elif k == "cash_balance_date":
                 pass
+            elif k == "ship_real_from":
+                import re as _re
+                if v != "" and not _re.fullmatch(r"\d{4}-\d{2}", v):
+                    raise HTTPException(400, "Mois : AAAA-MM (ou vide)")
             elif k in ("cash_balance", "ship_cost_per_order", "packaging_per_order"):
                 try:
                     if v != "":

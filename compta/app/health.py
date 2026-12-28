@@ -28,6 +28,21 @@ def month_ratios(con, year: int, month: int) -> dict | None:
         k = {"stock": "stock", "pub": "pub", "logistique": "logistics", "paiement": "logistics", "fixe": "fixed"}.get(env)
         if k:
             by[k] += e["cents"]
+    st = fiscal.get_settings(con)
+    ym = f"{year}-{month:02d}"
+    ship_basis = "banque"
+    frm = (st.get("ship_real_from") or "").strip()
+    if frm and ym >= frm:                      # expédition d'après les colis réels (Sendcloud) + carton, si importés ce mois-ci
+        row = con.execute("SELECT COALESCE(SUM(s.cost_cents),0), COUNT(DISTINCT s.order_name) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
+                          "WHERE substr(COALESCE(s.date, o.paid_date,''),1,7)=?", (ym,)).fetchone()
+        if row[1]:
+            try:
+                pack = round(float(st.get("packaging_per_order") or 0) * 100)
+            except ValueError:
+                pack = 0
+            bank_ship = sum(e["cents"] for e in s["expenses"] if treasury._env(e["category"]) == "logistique")
+            by["logistics"] += row[0] + pack * row[1] - bank_ship
+            ship_basis = "colis"
     pm = profit.month_profit(con, year, month)
     sold = pm["count"] > 0 and pm["no_lines"] == 0 and not pm["unknown_titles"]
     cogs = pm["cogs_cents"] if sold else by["stock"]          # stock vendu si le détail des commandes est connu, sinon stock acheté
@@ -35,7 +50,7 @@ def month_ratios(con, year: int, month: int) -> dict | None:
     levies = s["prelevements_total"]
     net = ca - cogs - by["pub"] - by["logistics"] - by["fixed"] - levies - tax
     pct = lambda v: round(v / ca * 100, 1)
-    r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "cogs_cents": cogs,
+    r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "ship_basis": ship_basis, "cogs_cents": cogs,
          "gross_pct": pct(ca - cogs), "marketing_pct": pct(by["pub"]), "logistics_pct": pct(by["logistics"]),
          "fixed_pct": pct(by["fixed"]), "levies_pct": pct(levies + tax), "net_cents": net, "net_pct": pct(net)}
     r["status"] = {"gross": status("gross", r["gross_pct"]), "marketing": status("marketing", r["marketing_pct"]),

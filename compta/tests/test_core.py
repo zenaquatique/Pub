@@ -21,7 +21,7 @@ Date de comptabilisation;Libelle simplifie;Libelle operation;Reference;Informati
 def con():
     db.init()
     with db.db() as c:
-        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared", "planned_expenses", "order_lines"):
+        for t in ("transactions", "orders", "refunds", "payouts", "receipts", "settings", "reports", "monthly_sales", "amex_statements", "shopify_fees", "urssaf_declared", "planned_expenses", "order_lines", "shipments"):
             c.execute(f"DELETE FROM {t}")
         c.executemany("INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)",
                       [("acre_end", ""), ("liberatoire_enabled", "1"), ("card_fee_pct", "0"), ("card_fee_fixed", "0"), ("urssaf_rounding", "0")])  # sauf tests dédiés  # pas d'ACRE sauf test dédié
@@ -645,3 +645,16 @@ def test_sendcloud_export(con):
     r = shipping.import_rows(con, rows, "csv")
     assert r["added"] == 3                                               # le crédit n'écrase pas le colis annulé
     assert con.execute("SELECT SUM(cost_cents) FROM shipments WHERE order_name='#1825'").fetchone()[0] == 0
+
+
+def test_health_ship_from_parcels(con):
+    from app import health, shipping
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('o9','#1900','2026-12-05','2026-12-05',100000,0,'paid','')")
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('h9','2026-12-10','x',-30000,\"Frais d'expedition\",'depense','x')")
+    r = health.month_ratios(con, 2026, 12)
+    assert r["ship_basis"] == "banque" and r["logistics_pct"] == 30          # pas de colis importé : banque
+    shipping.import_rows(con, [{"order": "#1900", "date": "2026-12-05", "carrier": "x", "weight_g": None, "cost_cents": 5000, "ref": "a"}], "csv")
+    r = health.month_ratios(con, 2026, 12)
+    assert r["ship_basis"] == "colis" and r["logistics_pct"] == 5.2           # 50 € de colis + 1,73 € de carton
+    con.execute("UPDATE settings SET value='2027-01' WHERE key='ship_real_from'") if con.execute("SELECT 1 FROM settings WHERE key='ship_real_from'").fetchone() else con.execute("INSERT INTO settings(key,value) VALUES('ship_real_from','2027-01')")
+    assert health.month_ratios(con, 2026, 12)["ship_basis"] == "banque"       # avant la date de bascule

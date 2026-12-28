@@ -147,7 +147,11 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                 e["available_cents"] = round(want[e["key"]] * k)
         cash = {"balance_cents": cash, "date": st.get("cash_balance_date", ""), "owed_cents": owed, "engaged_cents": engaged_all,
                 "free_cents": free, "unassigned_cents": max(free_pos - sum(e["available_cents"] for e in flex), 0)}
-    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash, 
+    from . import profit as _profit
+    real = _profit.month_profit(con, year, month)
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "base_ca": base, "cash": cash,
+            "profit_real": real["full_net_cents"], "profit_real_pct": real["full_net_pct"], "profit_real_orders": real["net_cents"],
+            "profit_real_fixed": real["fixed_cents"], "orders_count": real["count"], 
             "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,
             "profit_general": ytd - engaged_all,                              # bénéfice de l'année une fois tout ce qui est engagé payé
             "profit_final_month": cur["indicative_result"] - up_this,        # une fois tout ce qui sera prélevé CE mois retiré

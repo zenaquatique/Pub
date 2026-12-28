@@ -594,5 +594,8 @@ def test_order_profitability(con):
     assert not o["unknown_lines"] and o["gross_margin_cents"] == 3290 - 914
     assert p["pub_each_cents"] == 30000 and o["ship_cents"] == 10000      # 600 € / 2 commandes ; 200 € / 2 commandes
     assert o["net_cents"] == 3290 - 914 - o["card_cents"] - o["urssaf_cents"] - o["tax_cents"] - 10000 - 30000
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('t3','2026-12-07','SHOPIFY',-4000,'Logiciels et abonnements','depense','x')")
+    p2 = profit.month_profit(con, 2026, 12)
+    assert p2["fixed_cents"] == 4000 and p2["full_net_cents"] == p2["net_cents"] - 4000
     other = next(x for x in p["orders"] if x["name"] == "#1978")
     assert other["unknown_lines"] and p["unknown_titles"][0]["title"] == "Plante Inconnue" and p["unknown_titles"][0]["pid"] is None

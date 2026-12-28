@@ -32,6 +32,16 @@ def ship_cost_per_order(con) -> tuple[int, str]:
     return (round(spent / n), "moyenne réelle") if n and spent > 0 else (0, "inconnu")
 
 
+def fixed_costs(con, year: int, month: int) -> int:
+    """Frais fixes prélevés dans le mois (abonnements, assurance, frais bancaires…) : non répartis sur les commandes."""
+    from . import treasury
+    cats = [c for k, _, cs in treasury.ENVELOPES if k == "fixe" for c in cs]
+    a, b = fiscal.month_range(year, month)
+    q = ",".join("?" * len(cats))
+    return fiscal._sum(con, f"SELECT SUM(-amount_cents) FROM transactions WHERE kind='depense' AND category IN ({q}) "
+                            "AND date>=? AND date<?", (*cats, a.isoformat(), b.isoformat()))
+
+
 def month_profit(con, year: int, month: int) -> dict:
     a, b = fiscal.month_range(year, month)
     rng = (a.isoformat(), b.isoformat())
@@ -78,7 +88,9 @@ def month_profit(con, year: int, month: int) -> dict:
                     "lines_missing": missing, "unknown_lines": any(not l["known"] for l in lines), "lines": lines})
     tot = lambda k: sum(x[k] for x in out)
     rev = tot("revenue_cents")
-    return {"month": f"{year}-{month:02d}", "orders": out, "count": len(out),
+    fixed = fixed_costs(con, year, month)
+    return {"fixed_cents": fixed, "full_net_cents": tot("net_cents") - fixed,
+            "full_net_pct": round((tot("net_cents") - fixed) / rev * 100, 1) if rev else 0,"month": f"{year}-{month:02d}", "orders": out, "count": len(out),
             "revenue_cents": rev, "cogs_cents": tot("cogs_cents"), "gross_margin_cents": tot("gross_margin_cents"),
             "net_cents": tot("net_cents"), "net_pct": round(tot("net_cents") / rev * 100, 1) if rev else 0,
             "avg_net_cents": round(tot("net_cents") / len(out)) if out else 0,

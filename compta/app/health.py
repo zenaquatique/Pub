@@ -38,7 +38,7 @@ def month_ratios(con, year: int, month: int) -> dict | None:
         n_orders, n_missing = con.execute(
             "SELECT COUNT(*), COALESCE(SUM(NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)),0) "
             "FROM orders o WHERE o.paid_date>=? AND o.paid_date<?", (a.isoformat(), b.isoformat())).fetchone()
-        n_parcels = con.execute("SELECT COUNT(*) FROM shipments WHERE substr(COALESCE(date,''),1,7)=?", (ym,)).fetchone()[0]
+        n_parcels = con.execute("SELECT COUNT(*) FROM shipments WHERE kind='colis' AND substr(COALESCE(date,''),1,7)=?", (ym,)).fetchone()[0]
         if not n_orders:
             ship_why = "aucune commande importée"
         elif n_missing and n_parcels < n_orders:

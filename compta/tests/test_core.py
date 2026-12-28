@@ -790,3 +790,23 @@ def test_sendcloud_invoice_pdf_lines():
     assert len(rows) == 6 and sum(r["cost_cents"] for r in rows) == 2316        # 19,30 € HT + 20 % = 23,16 € TTC
     assert rows[0]["date"] == "2025-10-20" and rows[0]["weight_g"] == 250 and len({r["ref"] for r in rows}) == 6
     assert shipping.parse_sendcloud_invoice("Numéro(s) de facture X\nPériode de facturation: 14-10-2025 - 14-10-2025\nBank account verification\nPaiement initial pour vérifier votre compte bancaire. 0% € 0,02 1 € 0,02") == []
+
+
+def test_sendcloud_export_links_invoice_parcels(con):
+    from app import shipping
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('x1','#8001','2026-03-03','2026-03-03',1000,0,'paid','')")
+    inv = ("Numéro(s) de facture 3-26-FR0000002\nPériode de facturation: 02-03-2026 - 02-03-2026\n"
+           "Mondial Relay Point Relais 0-0.25kg (FR) 20% € 3,25 2 € 6,50\nEco and security fee 20% € 0,13 2 € 0,26\n")
+    rows = shipping.parse_sendcloud_invoice(inv)
+    assert [r["kind"] for r in rows] == ["colis", "colis", "frais"] and rows[2]["cost_cents"] == 31      # 0,26 € HT = 0,31 € TTC, une seule ligne
+    shipping.import_rows(con, rows, "sendcloud", "f.pdf")
+    csv_text = ("to name,order number,tracking number,created at,weight,carrier\n"
+                "Jean Dupont,#8001,111,2026-03-04 10:00:00+01:00,0.120,Mondial Relay\n"
+                "Marie Martin,#9999,222,2026-03-04 10:00:00+01:00,0.120,Mondial Relay\n"
+                "Paul Durand,#8001,333,2026-03-04 10:00:00+01:00,0.120,Chronopost\n")
+    assert shipping.is_sendcloud_export(csv_text)
+    x = shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text))
+    assert x["linked"] == 1 and x["no_order"] == 1 and x["other_carrier"] == 1
+    assert con.execute("SELECT cost_cents, date FROM shipments WHERE order_name='#8001'").fetchone()[:] == (390, "2026-03-04")   # prix de la facture : 3,25 € HT = 3,90 € TTC
+    assert shipping.import_sendcloud_export(con, shipping.parse_sendcloud_export(csv_text))["linked"] == 0                          # idempotent
+    assert shipping.summary(con)[0]["parcels"] == 2                                                                               # la ligne de frais n'est pas un colis

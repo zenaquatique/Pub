@@ -198,13 +198,82 @@ def parse_sendcloud_invoice(text: str) -> list[dict]:
         if not m or re.search(r"v[ée]rifi|compte bancaire|bank account", m.group(1), re.I):
             continue
         label, tva, unit, qty = m.group(1), num(m.group(2)), num(m.group(3)), int(m.group(4))
-        wm = re.search(r"-\s*(\d+(?:[.,]\d+)?)\s*kg", label, re.I)
+        wm = re.search(r"\d+(?:[.,]\d+)?\s*-\s*(\d+(?:[.,]\d+)?)\s*kg\b", label, re.I)
         carrier = next((c for c in CARRIERS if c in label.lower()), "sendcloud")
         cost = round(unit * (1 + tva / 100) * 100)
+        if not wm or re.search(r"poids r[ée]el", label, re.I):      # supplément carburant, « Eco and security fee », retour, colis refusé…
+            out.append({"order": None, "date": date, "carrier": label[:40], "weight_g": None, "cost_cents": round(unit * qty * (1 + tva / 100) * 100), "kind": "frais",
+                        "ref": f"{inv.group(1)}:{label}:frais"})
+            continue
         for i in range(qty):
-            out.append({"order": None, "date": date, "carrier": carrier, "weight_g": _weight_g(wm.group(1) + "kg") if wm else None,
+            out.append({"order": None, "date": date, "carrier": carrier, "weight_g": _weight_g(wm.group(1) + "kg"), "kind": "colis",
                         "cost_cents": cost, "ref": f"{inv.group(1)}:{label}:{i}"})
     return out
+
+
+LADDER = (250, 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000, 15000, 20000, 30000)
+
+
+def is_sendcloud_export(text: str) -> bool:
+    head = text.split("\n", 1)[0].lower()
+    return "tracking number" in head and "order number" in head and "created at" in head and "to name" in head
+
+
+def parse_sendcloud_export(text: str) -> list[dict]:
+    """Export « liste des colis » de Sendcloud : un colis par ligne avec n° de commande, date, transporteur, poids, mais SANS prix.
+    Les données personnelles (adresses, noms) ne sont pas lues."""
+    out = []
+    for r in csv.DictReader(io.StringIO(text)):
+        d = (r.get("created at") or r.get("announced at") or "")[:10]
+        if not re.match(r"\d{4}-\d{2}-\d{2}$", d):
+            continue
+        try:
+            w = round(float(r.get("weight") or 0) * 1000) or None
+        except ValueError:
+            w = None
+        out.append({"order": norm_order(r.get("order number")), "date": d, "carrier": (r.get("carrier") or "").strip(), "weight_g": w,
+                    "tracking": (r.get("tracking number") or "").strip()})
+    return out
+
+
+def import_sendcloud_export(con, rows: list[dict]) -> dict:
+    """Relie chaque colis de l'export à un colis déjà importé depuis une facture Sendcloud (même transporteur, même tranche de poids,
+    date la plus proche, 21 jours au plus) : le colis prend le n° de commande, et garde le vrai prix de la facture.
+    Rien n'est inventé : un colis sans facture correspondante est seulement compté, pour être retenté après le dépôt des factures suivantes."""
+    import datetime as dt
+    r = {"read": len(rows), "linked": 0, "already": 0, "no_order": 0, "no_invoice": {}, "other_carrier": 0}
+    have: dict[str, int] = {}
+    for x in con.execute("SELECT order_name, COUNT(*) n FROM shipments WHERE order_name IS NOT NULL GROUP BY order_name"):
+        have[x["order_name"]] = x["n"]
+    seen: dict[str, int] = {}
+    for p in sorted(rows, key=lambda p: (p["date"], p["tracking"])):
+        o = p["order"]
+        if not o or not con.execute("SELECT 1 FROM orders WHERE name=?", (o,)).fetchone():
+            r["no_order"] += 1
+            continue
+        seen[o] = seen.get(o, 0) + 1
+        if seen[o] <= have.get(o, 0):            # cette commande a déjà ce colis
+            r["already"] += 1
+            continue
+        fam = "mondial" if "mondial" in p["carrier"].lower() else p["carrier"].lower()[:6]
+        w = p["weight_g"] or 1
+        tier = next((t for t in LADDER if t >= w), LADDER[-1])
+        d0 = dt.date.fromisoformat(p["date"])
+        cands = [dict(c) for c in con.execute(
+            "SELECT id, date, weight_g FROM shipments WHERE order_name IS NULL AND kind='colis' AND source='sendcloud' AND weight_g>=? "
+            "AND lower(carrier) LIKE ? AND date IS NOT NULL", (w, f"{fam}%"))]
+        cands = [c for c in cands if abs((dt.date.fromisoformat(c["date"]) - d0).days) <= 21]
+        if not cands:
+            if fam in ("mondial", "colissi"):
+                key = f"{p['carrier']} {p['date'][:7]}"
+                r["no_invoice"][key] = r["no_invoice"].get(key, 0) + 1
+            else:
+                r["other_carrier"] += 1          # Chronopost etc. : facturés ailleurs (La Poste), voir la liste « Mes commandes »
+            continue
+        best = min(cands, key=lambda c: (c["weight_g"] != tier, c["weight_g"], abs((dt.date.fromisoformat(c["date"]) - d0).days), c["id"]))
+        con.execute("UPDATE shipments SET order_name=?, date=? WHERE id=?", (o, p["date"], best["id"]))
+        r["linked"] += 1
+    return r
 
 
 def parse_file(filename: str, raw: bytes) -> tuple[list[dict], str]:
@@ -231,7 +300,10 @@ def parse_file(filename: str, raw: bytes) -> tuple[list[dict], str]:
             raise ValueError("Aucun colis trouvé dans ce PDF (format non reconnu). Essaie l'export CSV de ton transporteur, "
                              "ou saisis les coûts à la main. Lignes avec montant : " + (" ‖ ".join(f"« {m} »" for m in money) or "aucune"))
         return rows, via
-    return parse_csv(bank.decode(raw)), "csv"
+    text = bank.decode(raw)
+    if is_sendcloud_export(text):
+        return parse_sendcloud_export(text), "sendcloud-export"
+    return parse_csv(text), "csv"
 
 
 def import_rows(con, rows: list[dict], source: str, invoice: str = "") -> dict:
@@ -242,8 +314,8 @@ def import_rows(con, rows: list[dict], source: str, invoice: str = "") -> dict:
             if r.get("lp_order"):                 # colis déjà connu : on complète son n° de commande La Poste
                 con.execute("UPDATE shipments SET lp_order=? WHERE ref=? AND COALESCE(lp_order,'')=''", (r["lp_order"], ref))
             continue
-        con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice,lp_order) VALUES(?,?,?,?,?,?,?,?,?)",
-                    (ref, r["order"], r["date"], r["carrier"], r["weight_g"], r["cost_cents"], source, invoice, r.get("lp_order", "")))
+        con.execute("INSERT INTO shipments(ref,order_name,date,carrier,weight_g,cost_cents,source,invoice,lp_order,kind) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (ref, r["order"], r["date"], r["carrier"], r["weight_g"], r["cost_cents"], source, invoice, r.get("lp_order", ""), r.get("kind", "colis")))
         added += 1
         matched += bool(r["order"] and con.execute("SELECT 1 FROM orders WHERE name=?", (r["order"],)).fetchone())
     return {"parcels": len(rows), "added": added, "matched": matched, "unassigned": added - matched,
@@ -259,7 +331,7 @@ def month_view(con, month: str) -> dict:
         "WHERE substr(COALESCE(s.date, o.paid_date, ''),1,7)=? ORDER BY d DESC, s.id DESC", (month,))]
     unassigned = [dict(r) for r in con.execute(
         "SELECT s.id, s.order_name, s.carrier, s.cost_cents, s.date, s.recipient FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
-        "WHERE o.name IS NULL ORDER BY COALESCE(s.date,'') DESC, s.id DESC LIMIT 100")]
+        "WHERE o.name IS NULL AND s.kind='colis' ORDER BY COALESCE(s.date,'') DESC, s.id DESC LIMIT 100")]
     for u in unassigned:     # commandes récentes (avant la date du colis) qui n'ont encore aucun colis : candidates probables
         u["candidates"] = [dict(r) for r in con.execute(
             "SELECT o.name, o.paid_date, o.customer, o.gross_cents FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-30 day') "
@@ -287,7 +359,7 @@ def auto_assign(con) -> dict:
     done = 0
     while True:
         parcels = [dict(r) for r in con.execute(
-            "SELECT s.id, s.date FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL AND s.date IS NOT NULL")]
+            "SELECT s.id, s.date FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL AND s.date IS NOT NULL AND s.kind='colis'")]
         cands = {p["id"]: [r[0] for r in con.execute(
             "SELECT o.name FROM orders o WHERE o.paid_date<=date(?, '+1 day') AND o.paid_date>=date(?, '-8 day') "
             "AND NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)", (p["date"], p["date"]))] for p in parcels}
@@ -301,7 +373,7 @@ def auto_assign(con) -> dict:
         for pid, name in sure:
             con.execute("UPDATE shipments SET order_name=? WHERE id=?", (name, pid))
             done += 1
-    left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL").fetchone()[0]
+    left = con.execute("SELECT COUNT(*) FROM shipments s LEFT JOIN orders o ON o.name=s.order_name WHERE o.name IS NULL AND s.kind='colis'").fetchone()[0]
     return {"assigned": done, "left": left}
 
 
@@ -353,7 +425,7 @@ def assign_by_name(con) -> dict:
     attached, why = 0, {}
     parcels = [dict(r) for r in con.execute(
         "SELECT s.id, s.date, s.recipient FROM shipments s LEFT JOIN orders o ON o.name=s.order_name "
-        "WHERE o.name IS NULL AND s.date IS NOT NULL AND COALESCE(s.recipient,'')<>'' ORDER BY s.date, s.id")]
+        "WHERE o.name IS NULL AND s.date IS NOT NULL AND COALESCE(s.recipient,'')<>'' AND s.kind='colis' ORDER BY s.date, s.id")]
     for p in parcels:
         key = _name_key(p["recipient"])
         cands = [dict(r) for r in con.execute(
@@ -444,12 +516,14 @@ def summary(con) -> list[dict]:
     """Par mois : colis importés (nombre, coût, rattachés ou non) et commandes encore sans colis."""
     months: dict[str, dict] = {}
     get = lambda m: months.setdefault(m, {"month": m, "parcels": 0, "cost_cents": 0, "assigned": 0, "unassigned": 0, "orders": 0, "orders_missing": 0})
-    for r in con.execute("SELECT substr(COALESCE(s.date, o.paid_date, ''),1,7) AS m, s.cost_cents AS c, (o.name IS NOT NULL) AS ok "
+    for r in con.execute("SELECT substr(COALESCE(s.date, o.paid_date, ''),1,7) AS m, s.cost_cents AS c, (o.name IS NOT NULL) AS ok, s.kind AS kind "
                          "FROM shipments s LEFT JOIN orders o ON o.name=s.order_name"):
         if not r["m"]:
             continue
-        x = get(r["m"]); x["parcels"] += 1; x["cost_cents"] += r["c"]
-        x["assigned" if r["ok"] else "unassigned"] += 1
+        x = get(r["m"]); x["cost_cents"] += r["c"]
+        if r["kind"] != "frais":
+            x["parcels"] += 1
+            x["assigned" if r["ok"] else "unassigned"] += 1
     for r in con.execute("SELECT substr(o.paid_date,1,7) AS m, COUNT(*) AS n, "
                          "SUM(NOT EXISTS(SELECT 1 FROM shipments s WHERE s.order_name=o.name)) AS miss FROM orders o WHERE o.paid_date IS NOT NULL GROUP BY m"):
         x = get(r["m"]); x["orders"] = r["n"]; x["orders_missing"] = r["miss"] or 0

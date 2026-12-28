@@ -521,6 +521,16 @@ async def shipping_import(files: list[UploadFile] = File(...), uid: int = Auth):
             rows, via = shipping.parse_file(f.filename or "", raw)
         except ValueError as e:
             res["errors"].append(f"{f.filename} : {e}"); continue
+        if via == "sendcloud-export":
+            with db.db() as con:
+                x = shipping.import_sendcloud_export(con, rows)
+            miss = " · ".join(f"{v} × {k}" for k, v in x["no_invoice"].items())
+            res.setdefault("notes", []).append(
+                f"{f.filename} : {x['read']} colis lus, {x['linked']} reliés à leur commande (prix de la facture Sendcloud), {x['already']} déjà reliés"
+                + (f", {x['no_order']} sans commande reconnue" if x["no_order"] else "")
+                + (f", {x['other_carrier']} d'un autre transporteur (La Poste/Chronopost : voir la liste « Mes commandes »)" if x["other_carrier"] else "")
+                + (f". Sans facture correspondante pour l'instant : {miss} (dépose les factures Sendcloud manquantes, puis redépose cet export)" if miss else "") + ".")
+            continue
         with db.db() as con:
             r = shipping.import_rows(con, rows, via, (f.filename or "")[:80])
         for k in ("parcels", "added", "matched", "unassigned", "total_cents"):

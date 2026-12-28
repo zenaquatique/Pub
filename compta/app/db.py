@@ -200,6 +200,9 @@ def _migrate_shipments(con):
     for c in ("lp_order", "recipient"):          # n° de commande La Poste (Z…) et nom du destinataire (liste « Mes commandes »)
         if c not in cols:
             con.execute(f"ALTER TABLE shipments ADD COLUMN {c} TEXT DEFAULT ''")
+    if "kind" not in cols:                       # 'colis' = un vrai colis ; 'frais' = supplément / pénalité de facture (compté en coût, pas en colis)
+        con.execute("ALTER TABLE shipments ADD COLUMN kind TEXT DEFAULT 'colis'")
+    con.execute("UPDATE shipments SET kind='frais' WHERE source='sendcloud' AND weight_g IS NULL AND kind='colis'")
 
 
 def init():

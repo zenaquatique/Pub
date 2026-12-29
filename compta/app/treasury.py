@@ -111,13 +111,13 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
                 excess += used - e["budget_cents"]
                 e["budget_cents"] = used
                 den = pprev["ca"] if e["key"] == "obligatoire" else base
-                e["pct"] = round(used / den * 100, 1) if den else e["pct"]
+                e["pct_real"] = round(used / den * 100, 1) if den else e["pct"]   # le % réglé par l'utilisateur (e["pct"]) n'est jamais écrasé
                 e["remaining_cents"] = 0
                 e["used_pct"] = 100
     if excess:
         stock = next(e for e in envs if e["key"] == "stock")
         stock["budget_cents"] = max(stock["budget_cents"] - excess, 0)
-        stock["pct"] = round(stock["budget_cents"] / base * 100, 1) if base else stock["pct"]
+        stock["pct_real"] = round(stock["budget_cents"] / base * 100, 1) if base else stock["pct"]
         stock["remaining_cents"] = stock["budget_cents"] - stock["spent_cents"]
         stock["used_pct"] = round(stock["spent_cents"] / stock["budget_cents"] * 100) if stock["budget_cents"] else 0
     levies = cur["prelevements_total"]

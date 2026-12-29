@@ -893,3 +893,17 @@ def test_reinvestissement_is_outside_fixed_costs_and_net(con):
     with_ri = fiscal.month_summary(con, 2026, 11)["indicative_result"]
     con.execute("DELETE FROM transactions"); con.commit()
     assert with_ri == fiscal.month_summary(con, 2026, 11)["indicative_result"]      # « bénéfice actuel » inchangé aussi
+
+
+def test_card_fees_use_real_rate_in_health_and_orders(con):
+    from app import fiscal, health, profit
+    con.execute("INSERT INTO shopify_fees(key,date,status,charges_cents,fees_cents,total_cents) VALUES('p1','2026-10-05','paid',200000,3800,196200)")
+    for i in range(10):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,status) VALUES(?,?,?,?,5000,'paid')", (f"f{i}", f"#{i}", "2026-12-10", "2026-12-10"))
+    con.commit()
+    assert abs(fiscal.fee_rate(con) - 0.019) < 1e-9
+    s = fiscal.month_summary(con, 2026, 12, accrual_fees=True)
+    fee = next(e["cents"] for e in s["expenses"] if e["category"] == "Frais de paiement Shopify")
+    assert fee == round(50000 * 0.019)                                   # 950 c, pas 1,5 % + 0,25 € par commande
+    cards = profit.month_profit(con, 2026, 12)["orders"]
+    assert abs(sum(o["card_cents"] for o in cards) - fee) <= 10          # même taux dans Rentabilité (mois par mois) et commandes

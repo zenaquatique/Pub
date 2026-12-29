@@ -93,7 +93,15 @@ def _levies(ca: int, s: dict) -> dict:
             "liberatoire": lib, "prelevements_total": cotis + cfp + cci + lib}
 
 
-def _month_core(con, start: date, end: date) -> dict:
+def fee_rate(con) -> float | None:
+    """Taux réel de frais Shopify Payments (frais retenus ÷ ventes encaissées), d'après les versements importés.
+    None si l'historique est trop mince (moins de 1 000 € de ventes couvertes) : on garde alors l'estimation 1,5 % + 0,25 €."""
+    r = con.execute("SELECT COALESCE(SUM(fees_cents),0), COALESCE(SUM(charges_cents),0) FROM shopify_fees "
+                    "WHERE charges_cents>0 AND status NOT IN ('scheduled','in_transit')").fetchone()
+    return r[0] / r[1] if r[1] >= 100000 and r[0] > 0 else None
+
+
+def _month_core(con, start: date, end: date, accrual_fees: bool = False) -> dict:
     """Un mois : CA = commandes Shopify (brut) ; à défaut, estimation par les versements
     Stripe/PayPal reçus en banque (nets de frais, donc légèrement sous-évalués)."""
     a = (start.isoformat(), end.isoformat())
@@ -124,7 +132,13 @@ def _month_core(con, start: date, end: date) -> dict:
     # Frais RÉELS si l'export des versements est importé pour ce mois ; sinon estimation (1,5 % + 0,25 €).
     real = con.execute("SELECT COUNT(*) n, COALESCE(SUM(fees_cents),0) f, COALESCE(SUM(adjustments_cents),0) a "
                        "FROM shopify_fees WHERE date>=? AND date<?", a).fetchone()
-    if real["n"]:
+    rate = fee_rate(con) if accrual_fees else None
+    if rate is not None and sales > 0 and not use_proxy:
+        # frais au prorata des ventes du mois (taux réel des versements), même pour les ventes pas encore versées par Shopify
+        exp["Frais de paiement Shopify"] = exp.get("Frais de paiement Shopify", 0) + round(sales * rate)
+        if real["a"] and get_settings(con)["count_shopify_adjustments"] == "1":
+            exp["Litiges et ajustements Shopify"] = exp.get("Litiges et ajustements Shopify", 0) - real["a"]
+    elif real["n"]:
         if real["f"]:
             exp["Frais de paiement Shopify"] = exp.get("Frais de paiement Shopify", 0) + real["f"]
         if real["a"] and get_settings(con)["count_shopify_adjustments"] == "1":  # litiges / contestations / ajustements débités par Shopify (négatifs)
@@ -141,13 +155,13 @@ def _month_core(con, start: date, end: date) -> dict:
             "unclassified": _sum(con, "SELECT COUNT(*) FROM transactions WHERE category='A classer' AND date>=? AND date<?", a)}
 
 
-def summary(con, start: date, end: date) -> dict:
+def summary(con, start: date, end: date, accrual_fees: bool = False) -> dict:
     """Synthèse sur [start, end[ (somme de mois civils complets)."""
     s = get_settings(con)
     cores, starts, cur = [], [], start
     while cur < end:
         nxt = month_range(cur.year, cur.month)[1]
-        cores.append(_month_core(con, cur, min(nxt, end)))
+        cores.append(_month_core(con, cur, min(nxt, end), accrual_fees))
         starts.append(cur)
         cur = nxt
     tot = {k: sum(c[k] for c in cores) for k in
@@ -174,8 +188,8 @@ def summary(con, start: date, end: date) -> dict:
     }
 
 
-def month_summary(con, year: int, month: int) -> dict:
-    return summary(con, *month_range(year, month))
+def month_summary(con, year: int, month: int, accrual_fees: bool = False) -> dict:
+    return summary(con, *month_range(year, month), accrual_fees=accrual_fees)
 
 
 def year_summary(con, year: int) -> dict:

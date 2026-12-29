@@ -50,6 +50,7 @@ def month_profit(con, year: int, month: int) -> dict:
     urssaf_rate = (float(s["cotisation_rate"]) + float(s["cfp_rate"]) + float(s["cci_rate"])) / 100
     tax_rate = float(st.get("tax_provision_pct", 3)) / 100
     fee_pct, fee_fix = float(st["card_fee_pct"]) / 100, round(float(st["card_fee_fixed"]) * 100)
+    real_rate = fiscal.fee_rate(con)                      # taux réel des versements Shopify ; None = estimation 1,5 % + 0,25 €
     orders = [dict(r) for r in con.execute("SELECT * FROM orders WHERE paid_date>=? AND paid_date<? ORDER BY paid_date DESC, id DESC", rng)]
     ship, ship_src = ship_cost_per_order(con)
     real_ship = {r[0]: r[1] for r in con.execute("SELECT order_name, SUM(cost_cents) FROM shipments WHERE order_name IS NOT NULL GROUP BY order_name")}
@@ -82,7 +83,7 @@ def month_profit(con, year: int, month: int) -> dict:
             lines.append({"title": ln["title"], "qty": ln["qty"], "price_cents": ln["price_cents"],
                           "product": p["name"] if p else None, "unit_cost_cents": round(unit), "cost_cents": round(cost), "known": known})
         revenue = o["gross_cents"] - o["refunded_cents"]
-        card = round(revenue * fee_pct) + fee_fix
+        card = round(revenue * real_rate) if real_rate is not None else round(revenue * fee_pct) + fee_fix
         urssaf, tax = round(revenue * urssaf_rate), round(revenue * tax_rate)
         o_ship = real_ship[o["name"]] + pack if o["name"] in real_ship else ship   # colis réel + carton ; sinon moyenne (déjà avec emballage)
         net = revenue - round(cogs) - card - urssaf - tax - o_ship - pub_each

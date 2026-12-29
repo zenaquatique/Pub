@@ -18,7 +18,7 @@ def status(key: str, v: float) -> str:
 
 
 def month_ratios(con, year: int, month: int) -> dict | None:
-    s = fiscal.month_summary(con, year, month)
+    s = fiscal.month_summary(con, year, month, accrual_fees=True)   # frais de carte au taux réel, même pour les ventes pas encore versées
     ca = s["ca"]
     if ca <= 0:
         return None

@@ -248,6 +248,8 @@ def patch_tx(tid: int, body: TxPatch, uid: int = Auth):
             raise HTTPException(404)
         cat = body.category if body.category is not None else t["category"]
         kind = body.kind or t["kind"]
+        if not body.kind and cat in fiscal.INTERNAL_CATEGORIES:      # virement vers soi-même : ni recette ni dépense
+            kind = "ignore"
         note = body.note if body.note is not None else t["note"]
         con.execute("UPDATE transactions SET category=?,kind=?,note=? WHERE id=?", (cat[:60], kind, note[:300], tid))
         if body.learn and cat != "A classer":

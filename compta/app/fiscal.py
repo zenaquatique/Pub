@@ -35,6 +35,8 @@ DEFAULTS = {
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }
 COGS = {"Achats de marchandises", "Frais d'expedition", "Emballages"}  # coût direct des produits vendus
+# catégories qui désignent un mouvement entre ses propres comptes : le type passe automatiquement en « ignore »
+INTERNAL_CATEGORIES = {"Virement interne", "Prelevement personnel"}
 # hors dépenses d'exploitation : « Reinvestissement » = achat de matériel payé sur la trésorerie (ne change ni frais fixes ni net, seulement l'argent disponible)
 NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel", "Virement interne", "Reinvestissement"}
 

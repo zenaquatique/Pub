@@ -964,3 +964,14 @@ def test_other_income_gets_levies_in_sold_parcel_months(con):
     # les 200 € hors commandes supportent leur part d'URSSAF et d'impôt : net = net des commandes + 200 € − cotisations − impôt sur ces 200 €
     extra_cost = round(20000 * p["urssaf_rate"]) + round(20000 * p["tax_rate"])
     assert h["net_cents"] == p["full_net_cents"] + 20000 - extra_cost
+
+
+def test_internal_category_forces_ignore(con):
+    from app import main
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('iv1','2026-04-03','DEPOT ESPECES',55000,'A classer','recette','x')")
+    con.commit()
+    tid = con.execute("SELECT id FROM transactions WHERE uid='iv1'").fetchone()[0]
+    main.patch_tx(tid, main.TxPatch(category="Virement interne"), uid=1)           # on ne touche qu'à la catégorie : le type suit
+    assert con.execute("SELECT kind FROM transactions WHERE id=?", (tid,)).fetchone()[0] == "ignore"
+    main.patch_tx(tid, main.TxPatch(category="Autre", kind="recette"), uid=1)      # un type choisi explicitement est respecté
+    assert con.execute("SELECT kind FROM transactions WHERE id=?", (tid,)).fetchone()[0] == "recette"

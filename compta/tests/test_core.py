@@ -907,3 +907,19 @@ def test_card_fees_use_real_rate_in_health_and_orders(con):
     assert fee == round(50000 * 0.019)                                   # 950 c, pas 1,5 % + 0,25 € par commande
     cards = profit.month_profit(con, 2026, 12)["orders"]
     assert abs(sum(o["card_cents"] for o in cards) - fee) <= 10          # même taux dans Rentabilité (mois par mois) et commandes
+
+
+def test_table_and_orders_agree_for_sold_parcel_months(con):
+    from app import health, profit, shipping
+    for i, (oid, name, gross) in enumerate([("a1", "#3001", 4321), ("a2", "#3002", 7777), ("a3", "#3003", 1234)]):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,?,0,'paid','')", (oid, name, f"2026-12-0{i + 2}", f"2026-12-0{i + 2}", gross))
+        con.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES(?,1,'Plante test',2,500)", (oid,))
+        con.execute("INSERT INTO shipments(ref,order_name,date,cost_cents) VALUES(?,?,?,?)", (f"r{i}", name, f"2026-12-0{i + 2}", 457 + i * 111))
+    con.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents,cost_confirmed) VALUES('Plante test','',1,NULL,111,500,1)")
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('pb1','2026-12-09','FB',-1001,'Publicite','depense','x')")
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('ab1','2026-12-09','ABO',-777,'Logiciels et abonnements','depense','x')")
+    con.commit()
+    h = health.month_ratios(con, 2026, 12)
+    p = profit.month_profit(con, 2026, 12)
+    assert h["basis"] == "vendu" and h["ship_basis"] == "colis"
+    assert h["net_cents"] == p["full_net_cents"]                      # plus aucun écart entre le tableau mois par mois et les commandes

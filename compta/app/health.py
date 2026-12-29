@@ -69,6 +69,15 @@ def month_ratios(con, year: int, month: int) -> dict | None:
     cogs = pm["cogs_cents"] if sold else by["stock"]          # stock vendu si le détail des commandes est connu, sinon stock acheté
     tax = round(ca * float(fiscal.get_settings(con).get("tax_provision_pct", 3)) / 100)
     levies = s["prelevements_total"]
+    if sold and ship_basis == "colis" and pm["count"]:
+        # mois « vendu » + « colis » : on reprend les montants commande par commande (coût réel de chaque colis, frais de carte au taux réel…),
+        # pour que ce tableau et le bloc « Commandes » de Rentabilité donnent exactement le même résultat
+        o = pm["orders"]
+        by["pub"] = sum(x["pub_cents"] for x in o)
+        by["logistics"] = sum(x["card_cents"] + x["ship_cents"] for x in o)
+        levies = sum(x["urssaf_cents"] for x in o)
+        tax = sum(x["tax_cents"] for x in o)
+        by["fixed"] = pm["fixed_cents"]
     net = ca - cogs - by["pub"] - by["logistics"] - by["fixed"] - levies - tax
     pct = lambda v: round(v / ca * 100, 1)
     parts = {"cogs": cogs, "pub": by["pub"], "logistics": by["logistics"], "fixed": by["fixed"], "levies": levies, "tax": tax}

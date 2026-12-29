@@ -35,3 +35,7 @@ label{display:block;margin:.5rem 0 .2rem;color:var(--mut);font-size:.85rem}
 
 a.btn{display:inline-block;padding:.5rem .8rem;border:1px solid var(--bd);border-radius:7px;background:#fff;color:var(--p);text-decoration:none}a.btn.pri{background:var(--p);color:#fff;border-color:var(--p)}
 #modal{position:fixed;inset:0;background:rgba(10,20,25,.75);z-index:20;display:flex;align-items:center;justify-content:center;padding:.6rem}.mbox{background:#fff;border-radius:12px;padding:1rem;width:min(1100px,100%);max-height:96vh;overflow:auto}.mclose{float:right;margin-bottom:.5rem}
+
+/* tableau « mois par mois » : toutes les colonnes (dont Net) tiennent sur un téléphone */
+@media (max-width:600px){.cmpw{margin:0 -.6rem}table.cmp{font-size:.64rem}table.cmp th,table.cmp td{padding:.3rem .1rem}table.cmp td:first-child{white-space:nowrap}table.cmp tr.nt td{white-space:normal}
+table.cmp .tag{font-size:.58rem;padding:0 .3rem;margin:.1rem .1rem 0 0}table.cmp th{font-size:.58rem}}

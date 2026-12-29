@@ -21,6 +21,10 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 // ---------- Navigation ----------
 const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], sante: ["Santé", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   rap: ["Rapports", pRap], set: ["Réglages", pSet]};
+// barre du haut : chaque entrée regroupe des pages (les liens #dash, #mois, #tx… restent valables)
+const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["URSSAF", [["urssaf", "URSSAF"]]],
+  ["Rentabilité", [["rent", "Rentabilité"]]], ["Santé", [["sante", "Santé"]]],
+  ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["Réglages", [["set", "Réglages"], ["rap", "Rapports"]]]];
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
 
@@ -29,7 +33,8 @@ async function render() {
   if (!ME) { try { ME = await api("/me"); } catch { return loginView(root); } }
   const cur = page();
   root.innerHTML = `<header><h1>💧 ${esc(ME.company)} · Compta <small style="font-weight:400;font-size:.6rem;opacity:.6">v ${esc(ME.version || "?")}</small></h1><button id="out">Quitter</button></header>
-    <nav>${Object.entries(PAGES).map(([k, [t]]) => `<a href="#${k}" class="${k === cur ? "on" : ""}">${t}</a>`).join("")}</nav>
+    <nav>${NAV.map(([t, subs]) => `<a href="#${subs[0][0]}" class="${subs.some(x => x[0] === cur) ? "on" : ""}">${t}</a>`).join("")}</nav>
+    ${(() => { const g = NAV.find(([, subs]) => subs.some(x => x[0] === cur)); return g && g[1].length > 1 ? `<div class="subnav">${g[1].map(([k, t]) => `<a href="#${k}" class="${k === cur ? "on" : ""}">${t}</a>`).join("")}</div>` : ""; })()}
     <main id="main">Chargement…</main>`;
   $("#out").onclick = guard(async () => { await api("/logout", {method: "POST"}); ME = null; render(); });
   guard(PAGES[cur][1])($("#main"));

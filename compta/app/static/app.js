@@ -96,7 +96,8 @@ function openModal(months) {
 
 // ---------- Tableau de bord ----------
 async function pDash(el) {
-  const d = await api("/dashboard?year=" + YEAR), m = d.month, y = d.year;
+  const [d, hh] = await Promise.all([api("/dashboard?year=" + YEAR), api("/health?year=" + YEAR).catch(() => ({}))]);
+  const m = d.month, y = d.year, ht = hh.total;
   const isCur = YEAR === new Date(d.today).getFullYear(), curM = isCur ? new Date(d.today).getMonth() : 11;
   const chart = chartBlock(y.months.slice(0, curM + 1));
   const rows = y.months.slice(0, curM + 1).map((m, i) => `<tr><td>${MOIS[i]}${m.ca_is_estimate ? " *" : ""}</td><td class="n">${eur(m.ca)}</td><td class="n">${eur(m.operating_expenses)}</td>
@@ -113,7 +114,8 @@ async function pDash(el) {
     <div class="card kpi"><div class="l">À payer URSSAF + impôt (mois)</div><div class="v">${eur(m.prelevements_total)}</div></div>
     <div class="card kpi"><div class="l">CA ${YEAR}</div><div class="v">${eur(y.ca)}</div></div>
     <div class="card kpi"><div class="l">Marge brute (CA − achats − expédition − emballages)</div><div class="v">${eur(y.gross_margin)}</div><div class="l">${y.ca ? (y.gross_margin / y.ca * 100).toFixed(0) : 0} % du CA</div></div>
-    <div class="card kpi"><div class="l">Résultat indicatif (année)</div><div class="v ${y.indicative_result < 0 ? "neg" : "pos"}">${eur(y.indicative_result)}</div></div>
+    ${ht ? `<div class="card kpi"><div class="l">Résultat réel de l'année (ventes)</div><div class="v ${ht.net_cents < 0 ? "neg" : "pos"}">${eur(ht.net_cents)}</div><div class="l">${ht.net_pct} % du CA · stock vendu, URSSAF et provision d'impôt retirés (comme dans Rentabilité)</div></div>` : ""}
+    <div class="card kpi"><div class="l">Résultat de trésorerie (année)</div><div class="v ${y.indicative_result < 0 ? "neg" : "pos"}">${eur(y.indicative_result)}</div><div class="l">stock acheté (pas forcément vendu), sans provision d'impôt : l'argent réellement gagné sur le compte</div></div>
   </div>
   <div class="card"><div class="row"><b>Année</b>${yearPicker()}</div></div>
   <div class="card"><h2>Évolution mois par mois</h2><div id="ch">${chart}</div></div>

@@ -185,11 +185,10 @@ async function pRec(el) {
 
 // ---------- Ventes Shopify ----------
 // ---------- Rentabilité par commande ----------
-async function pRent(el) {
-  if (!el.dataset.m) el.dataset.m = MONTH;
-  const [r, prods, sh] = await Promise.all([api("/profit?month=" + el.dataset.m), api("/products"), api("/shipping?month=" + el.dataset.m)]);
+// lignes « commande » (cliquables) + détail repliable ; partagé par Rentabilité et Santé
+function orderRowsHtml(orders) {
   const cls = v => v < 0 ? "neg" : "pos";
-  const rows = r.orders.map(o => `<tr class="oc" data-o="${esc(o.id)}" style="cursor:pointer"><td>${dfr(o.date)}</td><td><b>${esc(o.name)}</b> ${o.lines_missing ? '<span class="tag bad">sans articles</span>' : o.unknown_lines ? '<span class="tag bad">coût inconnu</span>' : ""}</td>
+  return orders.map(o => `<tr class="oc" data-o="${esc(o.id)}" style="cursor:pointer"><td>${dfr(o.date)}</td><td><b>${esc(o.name)}</b> ${o.lines_missing ? '<span class="tag bad">sans articles</span>' : o.unknown_lines ? '<span class="tag bad">coût inconnu</span>' : ""}</td>
       <td class="n">${eur(o.revenue_cents)}</td><td class="n">${eur(o.cogs_cents)}</td><td class="n ${cls(o.net_cents)}"><b>${eur(o.net_cents)}</b></td><td class="n ${cls(o.net_cents)}">${o.net_pct} %</td></tr>
     <tr class="od" data-o="${esc(o.id)}" hidden><td colspan="6" style="background:#f6f9fa">
       <div class="tw"><table><tr><th>Article</th><th class="n">Qté</th><th class="n">Prix vendu</th><th class="n">Coût unité</th><th class="n">Coût total</th></tr>
@@ -203,6 +202,16 @@ async function pRent(el) {
         <tr><td>− Envoi ${o.ship_real ? `(coût réel du colis ${eur(o.ship_cents - o.pack_cents)} + carton ${eur(o.pack_cents)})` : "+ emballage (moyenne)"}</td><td class="n">${eur(o.ship_cents)}</td></tr>
         <tr><td>− Part de publicité</td><td class="n">${eur(o.pub_cents)}</td></tr>
         <tr><th>= Bénéfice net de la commande</th><th class="n ${cls(o.net_cents)}">${eur(o.net_cents)} (${o.net_pct} %)</th></tr></table></td></tr>`).join("");
+}
+function bindOrderToggles(root) {
+  root.querySelectorAll("tr.oc").forEach(tr => tr.onclick = () => root.querySelectorAll(`tr.od[data-o="${CSS.escape(tr.dataset.o)}"]`).forEach(d => d.hidden = !d.hidden));
+}
+
+async function pRent(el) {
+  if (!el.dataset.m) el.dataset.m = MONTH;
+  const [r, prods, sh] = await Promise.all([api("/profit?month=" + el.dataset.m), api("/products"), api("/shipping?month=" + el.dataset.m)]);
+  const cls = v => v < 0 ? "neg" : "pos";
+  const rows = orderRowsHtml(r.orders);
   const opts = sel => `<option value="">— choisir le produit du catalogue —</option>` + prods.map(p => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
   const unk = r.unknown_titles.map(u => u.pid
     ? `<tr><td>${esc(u.title)}<br><span class="mut">reconnu comme « ${esc(prods.find(p => p.id === u.pid)?.name || "")} » mais sans coût</span></td><td class="n">${u.qty}</td>
@@ -219,10 +228,10 @@ async function pRent(el) {
       <div class="card kpi"><div class="l">Bénéfice complet du mois</div><div class="v ${cls(r.full_net_cents)}">${eur(r.full_net_cents)}</div><div class="l">net des commandes − ${eur(r.fixed_cents)} de frais fixes (abonnements, assurance, frais bancaires) · ${r.full_net_pct} % du CA</div></div>
       <div class="card kpi"><div class="l">Commandes à perte</div><div class="v ${r.loss_count ? "neg" : "pos"}">${r.loss_count}</div></div></div>
     ${r.no_lines ? `<div class="alert warn">${r.no_lines} commande(s) sans détail d'articles : leur coût produit n'est pas compté. Réimporte l'export « Toutes les commandes » (Ventes Shopify) pour les compléter.</div>` : ""}
-    <div class="card"><h2>Commandes</h2><div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${rows || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
-      <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi (coût réel du colis si importé pour ${r.ship_real_count}/${r.count} commandes, sinon moyenne ${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></div>
+    <div class="card"><details open><summary><h2 style="display:inline">Commandes (${r.count})</h2></summary><div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${rows || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
+      <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi (coût réel du colis si importé pour ${r.ship_real_count}/${r.count} commandes, sinon moyenne ${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></details></div>
     ${unk ? `<div class="card"><h2>Articles non reconnus</h2><p class="mut">Ces noms Shopify ne correspondent à aucun produit de ton catalogue, ou n'ont pas de coût : ils sont comptés à 0 € dans le calcul, mais restent signalés. Pour une plante ou une crevette que tu élèves toi-même, saisis <b>0</b> : c'est accepté comme un vrai coût. Lie-les au bon produit (le nom Shopify devient un alias) ou crée un produit.</p><div class="tw"><table><tr><th>Article Shopify</th><th class="n">Qté</th><th>Action</th></tr>${unk}</table></div></div>` : ""}
-    <div class="card"><h2>Frais de port réels</h2>
+    <div class="card"><details><summary><h2 style="display:inline">Frais de port réels (${sh.parcels.length} colis${sh.unassigned.length ? `, ${sh.unassigned.length} à rattacher` : ""})</h2></summary>
       <div class="alert info">Pour ajouter des factures ou un export de colis → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
       ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
       <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
@@ -232,7 +241,7 @@ async function pRent(el) {
           <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
       ${sh.unassigned.some(u => u.date && u.date < "2026-01-01") ? '<p><button class="sec" id="po">Supprimer les colis d\'avant 2026 sans commande</button> <span class="mut">(aucune commande de 2025 dans l\'application : ils ne peuvent pas être rattachés)</span></p>' : ""}
       ${sh.unassigned.length > 1 ? '<p><button class="pri" id="aa">Rattacher automatiquement ceux qui sont sûrs</button> <span class="mut">(une seule commande possible à cette date)</span></p>' : ""}
-      <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></div>
+      <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></details></div>
     <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
       <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
       ${prods.map(p => `<tr data-p="${p.id}"><td><input data-f="name" value="${esc(p.name)}" size="22"><br><input data-f="aliases" value="${esc(p.aliases)}" size="22" placeholder="autres noms Shopify, séparés par des virgules" class="mut"></td>
@@ -247,7 +256,7 @@ async function pRent(el) {
       <p class="mut" style="font-size:.85rem">Si tu renseignes un coût de pot, le coût d'une unité est calculé (coût du pot ÷ unités par pot). Sinon saisis directement le coût d'une unité.</p></details></div>`;
   const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
   $("#rm").onchange = () => { el.dataset.m = $("#rm").value || MONTH; MONTH = el.dataset.m; pRent(el); };
-  el.querySelectorAll("tr.oc").forEach(tr => tr.onclick = () => el.querySelectorAll(`tr.od[data-o="${CSS.escape(tr.dataset.o)}"]`).forEach(d => d.hidden = !d.hidden));
+  bindOrderToggles(el);
   el.querySelectorAll("[data-ua]").forEach(b => b.onclick = guard(async () => {
     const t = b.dataset.ua, v = num(el.querySelector(`[data-uc="${CSS.escape(t)}"]`).value);
     if (v == null) return toast("Saisis un coût");
@@ -301,6 +310,17 @@ async function pSante(el) {
       ${h.months.map(m => `<tr><td>${MOIS[+m.month.slice(5) - 1]}${m.basis === "vendu" ? ' <span class="tag good" title="Coût produits = stock vendu">vendu</span>' : m.why_not_sold ? ` <span class="mut" style="font-size:.75rem" title="Coût produits = stock acheté, car : ${esc(m.why_not_sold)}">acheté · ${esc(m.why_not_sold)}</span>` : ""}${m.ship_basis === "colis" ? ' <span class="tag good" title="Expédition = coût réel des colis Sendcloud + carton (tous les colis du mois sont importés)">colis</span>' : m.ship_why ? ` <span class="mut" style="font-size:.75rem" title="Expédition comptée d'après la banque, car : ${esc(m.ship_why)}">banque · ${esc(m.ship_why)}</span>` : ""}</td><td class="n">${eur(m.ca_cents)}</td>${cell(m.gross_pct, m.status.gross)}${cell(m.marketing_pct, m.status.marketing)}${cell(m.logistics_pct, m.status.logistics)}<td class="n">${m.fixed_pct} %</td>${cell(m.net_pct, m.status.net)}</tr>`).join("")}
       <tr><th>Année</th><th class="n">${eur(t.ca_cents)}</th><th class="n" style="color:${col(t.status.gross)}">${t.gross_pct} %</th><th class="n" style="color:${col(t.status.marketing)}">${t.marketing_pct} %</th><th class="n" style="color:${col(t.status.logistics)}">${t.logistics_pct} %</th><th class="n">${t.fixed_pct} %</th><th class="n" style="color:${col(t.status.net)}">${t.net_pct} %</th></tr></table></div>
       <p class="mut" style="font-size:.85rem">Net = CA − coût des produits − marketing − logistique et frais de paiement − frais fixes − URSSAF − provision d'impôt (${eur(t.net_cents)} sur l'année). Le coût des produits est le stock <b>vendu</b> quand le détail des commandes est connu (mois marqués « vendu »), sinon le stock <b>acheté</b> ; l\'expédition est le coût réel des colis + carton pour les mois marqués « colis » (seulement quand toutes les commandes du mois ont leur colis importé), sinon les prélèvements de la banque : un mois avec un gros achat paraît alors très mauvais, et le suivant très bon. Regarde surtout la ligne « Année ».</p></div>`);
+  el.insertAdjacentHTML("beforeend", `<div class="card"><details id="so"><summary><h2 style="display:inline">Commandes, une par une</h2></summary>
+    <div class="row" style="margin-top:.5rem">${monthPicker("sm")}<span class="mut">Touche une commande pour voir son détail.</span></div><div id="sor"></div></details></div>`);
+  const loadSo = guard(async () => {
+    MONTH = $("#sm").value || MONTH;
+    const r = await api("/profit?month=" + MONTH);
+    $("#sor").innerHTML = `<div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${orderRowsHtml(r.orders) || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
+      <p class="mut">${r.count} commande(s) · net ${eur(r.net_cents)} (${r.net_pct} % du CA) · ${r.loss_count} à perte</p>`;
+    bindOrderToggles($("#sor"));
+  });
+  $("#so").addEventListener("toggle", () => { if ($("#so").open) loadSo(); });
+  $("#sm").onchange = loadSo;
   bindYear(el, pSante);
 }
 

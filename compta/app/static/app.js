@@ -540,7 +540,7 @@ async function pTreso(el) {
   const up = t.upcoming.map(u => `<tr><td>${esc(u.label)}</td><td>${u.date ? dfr(u.date) : "vers " + MOIS[+u.debit_month.slice(5) - 1]}</td><td class="mut">${esc(u.category)}</td><td class="n">${eur(u.amount_cents)}</td>
       <td>${u.kind === "prevu" ? `<button class="sec" data-del="${u.id}">Retirer</button>` : u.kind === "urssaf" ? '<a class="btn" href="https://www.autoentrepreneur.urssaf.fr/" target="_blank" rel="noopener">URSSAF ↗</a>' : ""}</td></tr>`).join("");
   el.innerHTML = `<div class="card"><div class="row"><input type="month" id="tm2" value="${t.month}" style="max-width:11rem">
-      <span class="mut">Budget = pourcentage du CA de ${bm} (${eur(t.base_ca)}). Chaque dépense compte dans le mois de son prélèvement.</span></div></div>
+      <span class="mut">Budget = pourcentage de ${t.base_n > 1 ? `la moyenne du CA des ${t.base_n} derniers mois` : `du CA de ${bm}`} (${eur(t.base_ca)}). Chaque dépense compte dans le mois de son prélèvement.</span></div></div>
     ${(() => { const days = t.last_tx_date ? Math.round((new Date(t.today) - new Date(t.last_tx_date)) / 864e5) : null;
       return t.month === cur && days !== null && days >= 3 ? `<div class="card" style="border:2px solid #d97706"><b style="color:#b45309">Ton relevé bancaire s'arrête au ${dfr(t.last_tx_date)} (il y a ${days} jours).</b>
         « Bénéfice actuel » ne compte que ce qui est importé : un prélèvement fait depuis n'apparaît pas encore, et reste dans « à prélever ». Réimporte ton relevé dans <a href="#depot">Dépôt, zone 1</a> : rien n'est compté deux fois.</div>` : ""; })()}
@@ -562,7 +562,7 @@ async function pTreso(el) {
         : '<p class="mut" style="font-size:.9rem">Entre le solde de tes comptes (Banque Populaire + Fortuneo + Amex) pour voir combien tu peux dépenser dans chaque enveloppe : stock, pub, rémunération…</p>'}</div>
     <div class="card"><h2>Budget de ${nmo} (déjà engagé)</h2><div class="tw"><table>
       <tr><th>Enveloppe</th><th class="n">Budget</th><th class="n">Déjà engagé</th><th class="n">Il reste</th></tr>${nrows}</table></div>
-      <p class="mut" style="font-size:.85rem">Les commandes que tu passes maintenant et qui seront prélevées en ${nmo} comptent ici. Budget = pourcentage du CA de ${MOIS[mo - 1]} (${eur(nx.base_ca)} pour l'instant).</p></div>
+      <p class="mut" style="font-size:.85rem">Les commandes que tu passes maintenant et qui seront prélevées en ${nmo} comptent ici. Budget = pourcentage de la moyenne du CA des derniers mois (${eur(nx.base_ca)}).</p></div>
     <div class="card"><h2>Du CA brut au bénéfice net</h2><div class="tw"><table>
       <tr><th>Enveloppe</th><th class="n">%</th><th class="n">Budget</th><th class="n">Dépensé + à venir</th><th class="n">Il reste</th>${t.cash ? '<th class="n">Dispo sur le compte</th>' : ""}<th></th></tr>
       <tr><td><b>CA brut du mois</b></td><td></td><td class="n"></td><td class="n"><b>${eur(t.ca_cur)}</b></td><td></td>${t.cash ? "<td></td>" : ""}<td></td></tr>

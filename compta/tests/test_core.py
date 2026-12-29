@@ -527,7 +527,7 @@ def test_treasury_budget_and_commitments(con):
     stock = lambda m: next(e for e in m["envelopes"] if e["key"] == "stock")
     assert nov["base_ca"] == 150000 and stock(nov)["budget_cents"] == 45000      # 30 % du CA = CA − (URSSAF M-2 + impôt 3 %) − expédition − paiement − pub − fixes
     assert stock(nov)["spent_cents"] == 0                                        # le prélèvement du 03/12 n'est pas en novembre
-    assert dec["base_ca"] == 100000 and stock(dec)["spent_cents"] == 30000       # prélevé le 03/12 : budget de décembre
+    assert dec["base_ca"] == 125000 and stock(dec)["spent_cents"] == 30000       # prélevé le 03/12 : budget de décembre
     assert stock(jan)["spent_cents"] == 10000                                    # commande prévue prélevée le 03/01 : budget de janvier
     assert any(u["kind"] == "prevu" for u in dec["upcoming"])
     # la commande prévue (prélevée le 03/01) ne retire rien au bénéfice de décembre mais fait démarrer janvier à -100 €
@@ -865,3 +865,12 @@ def test_treasury_reports_last_bank_date(con):
     con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind) VALUES('u-last','2026-12-18','X',-1000,'Autre','depense')")
     b = treasury.month_budget(con, 2026, 12, today=date(2026, 12, 29))
     assert b["last_tx_date"] == "2026-12-18" and b["today"] == "2026-12-29"
+
+
+def test_budget_base_is_three_month_average(con):
+    from datetime import date
+    from app import treasury
+    for i, (d, c) in enumerate([("2026-09-10", 100000), ("2026-10-10", 200000), ("2026-11-10", 300000), ("2026-12-10", 999999)]):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,status) VALUES(?,?,?,?,?,'paid')", (f"o{i}", f"#{i}", d, d, c))
+    b = treasury.month_budget(con, 2026, 12, today=date(2026, 12, 29))
+    assert b["base_ca"] == 200000 and b["base_n"] == 3

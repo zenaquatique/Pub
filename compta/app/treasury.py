@@ -54,7 +54,18 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     ppy, ppm = (py, pm - 1) if pm > 1 else (py - 1, 12)
     pprev = fiscal.month_summary(con, ppy, ppm)      # l'URSSAF prélevée en M porte sur le CA de M-2 (déclaré en M-1)
     urssaf_due = pprev["urssaf_total"] + pprev["liberatoire"]
-    base = prev["ca"] or cur["ca"]            # budget = % du CA du mois d'avant (sans historique : CA du mois)
+    # budget = % de la MOYENNE du CA des 3 derniers mois complets (lisse les écarts) ; sans historique : CA du mois d'avant, puis du mois
+    hist, (hy, hm) = [], (py, pm)
+    for _ in range(8):
+        if len(hist) == 3 or hy < 2020:
+            break
+        if (hy, hm) != (today.year, today.month):      # le mois en cours n'est pas fini : il fausserait la moyenne
+            ca_h = prev["ca"] if (hy, hm) == (py, pm) else fiscal.month_summary(con, hy, hm)["ca"]
+            if ca_h > 0:
+                hist.append(ca_h)
+        hy, hm = (hy, hm - 1) if hm > 1 else (hy - 1, 12)
+    base = round(sum(hist) / len(hist)) if hist else (prev["ca"] or cur["ca"])
+    base_n = len(hist)
     spent: dict[str, dict[str, int]] = {k: {} for k, _, _ in ENVELOPES}
     add = lambda cat, cents: spent[_env(cat)].__setitem__(cat, spent[_env(cat)].get(cat, 0) + cents)
     # 1) dépenses bancaires, au mois du prélèvement
@@ -150,7 +161,7 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     from . import profit as _profit
     real = _profit.month_profit(con, year, month)
     last_tx = con.execute("SELECT MAX(date) FROM transactions").fetchone()[0]
-    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "last_tx_date": last_tx, "today": today.isoformat(), "base_ca": base, "cash": cash,
+    return {"month": f"{year}-{month:02d}", "next_month": next_ym, "last_tx_date": last_tx, "today": today.isoformat(), "base_ca": base, "base_n": base_n, "cash": cash,
             "profit_real": real["full_net_cents"], "profit_real_pct": real["full_net_pct"], "profit_real_orders": real["net_cents"],
             "profit_real_fixed": real["fixed_cents"], "orders_count": real["count"], 
             "general_year": today.year, "profit_year": ytd, "engaged_all_cents": engaged_all,

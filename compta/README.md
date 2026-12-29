@@ -31,5 +31,5 @@ Déploiement : voir [DEPLOY.md](DEPLOY.md).
 - **Dépôt** : tous les envois de fichiers au même endroit (relevés de compte, ventes Shopify, frais de port Sendcloud/PDF, justificatifs), avec en bas la vérification des commandes et versements importés.
 - **Mois / Trésorerie / URSSAF** : chiffres du mois, budget par enveloppe en % du CA, cotisations.
 - **Rentabilité** : bénéfice de chaque commande (coût des produits, coût réel du colis + carton, pub, URSSAF…), catalogue de coûts produits, ajout manuel d'un colis.
-- **Santé** : ratios mensuels et annuels comparés aux repères e-commerce.
+- **Rentabilité** (ex-Santé) : ratios mensuels et annuels comparés aux repères e-commerce, et commandes une par une (bloc repliable). Les coûts des produits sont dans Réglages › Coûts produits, les frais de port réels dans Dépôt.
 - **Banque / Justificatifs** : classer les opérations, corriger les justificatifs déjà lus.

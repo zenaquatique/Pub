@@ -19,12 +19,12 @@ async function api(path, opts = {}) {
 const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(e.message); } };
 
 // ---------- Navigation ----------
-const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], sante: ["Santé", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
-  rap: ["Rapports", pRap], set: ["Réglages", pSet]};
+const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], sante: ["Rentabilité", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
+  couts: ["Coûts produits", pCouts], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 // barre du haut : chaque entrée regroupe des pages (les liens #dash, #mois, #tx… restent valables)
-const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["Rentabilité", [["rent", "Rentabilité"]]], ["Santé", [["sante", "Santé"]]],
-  ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["URSSAF", [["urssaf", "URSSAF"]]], ["Réglages", [["set", "Réglages"], ["rap", "Rapports"]]]];
-function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
+const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["Rentabilité", [["sante", "Rentabilité"]]],
+  ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["URSSAF", [["urssaf", "URSSAF"]]], ["Réglages", [["set", "Réglages"], ["couts", "Coûts produits"], ["rap", "Rapports"]]]];
+function page() { if (location.hash === "#rent") location.hash = "#sante"; return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
 
 async function render() {
@@ -184,7 +184,7 @@ async function pRec(el) {
 }
 
 // ---------- Ventes Shopify ----------
-// ---------- Rentabilité par commande ----------
+// ---------- Commandes (partagé) ----------
 // lignes « commande » (cliquables) + détail repliable ; partagé par Rentabilité et Santé
 function orderRowsHtml(orders) {
   const cls = v => v < 0 ? "neg" : "pos";
@@ -207,11 +207,12 @@ function bindOrderToggles(root) {
   root.querySelectorAll("tr.oc").forEach(tr => tr.onclick = () => root.querySelectorAll(`tr.od[data-o="${CSS.escape(tr.dataset.o)}"]`).forEach(d => d.hidden = !d.hidden));
 }
 
-async function pRent(el) {
+// ---------- Réglages › Coûts des produits (coût d'achat de chaque produit : sert à calculer la marge de chaque commande) ----------
+async function pCouts(el) {
   if (!el.dataset.m) el.dataset.m = MONTH;
-  const [r, prods, sh] = await Promise.all([api("/profit?month=" + el.dataset.m), api("/products"), api("/shipping?month=" + el.dataset.m)]);
-  const cls = v => v < 0 ? "neg" : "pos";
-  const rows = orderRowsHtml(r.orders);
+  const [prods, r] = await Promise.all([api("/products"), api("/profit?month=" + el.dataset.m)]);
+  const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
+
   const opts = sel => `<option value="">— choisir le produit du catalogue —</option>` + prods.map(p => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
   const unk = r.unknown_titles.map(u => u.pid
     ? `<tr><td>${esc(u.title)}<br><span class="mut">reconnu comme « ${esc(prods.find(p => p.id === u.pid)?.name || "")} » mais sans coût</span></td><td class="n">${u.qty}</td>
@@ -219,30 +220,10 @@ async function pRent(el) {
     : `<tr><td>${esc(u.title)}</td><td class="n">${u.qty}</td>
         <td><select data-ls="${esc(u.title)}">${opts(u.sug)}</select> <button class="sec" data-lb="${esc(u.title)}">Lier</button><br>
         <span class="mut">ou nouveau produit :</span> <input data-uc="${esc(u.title)}" placeholder="Coût unité €" size="8" inputmode="decimal"> <button class="sec" data-ua="${esc(u.title)}">Créer</button></td></tr>`).join("");
-  el.innerHTML = `<div class="card"><div class="row"><input type="month" id="rm" value="${r.month}" style="max-width:11rem">
-      <span class="mut">${r.count} commande(s). Touche une commande pour voir le détail.</span></div></div>
-    <div class="grid">
-      <div class="card kpi"><div class="l">CA encaissé</div><div class="v">${eur(r.revenue_cents)}</div></div>
-      <div class="card kpi"><div class="l">Marge brute (après coût des produits)</div><div class="v">${eur(r.gross_margin_cents)}</div><div class="l">produits : ${eur(r.cogs_cents)}</div></div>
-      <div class="card kpi"><div class="l">Bénéfice net des commandes</div><div class="v ${cls(r.net_cents)}">${eur(r.net_cents)}</div><div class="l">${r.net_pct} % du CA · ${eur(r.avg_net_cents)} par commande</div></div>
-      <div class="card kpi"><div class="l">Bénéfice complet du mois</div><div class="v ${cls(r.full_net_cents)}">${eur(r.full_net_cents)}</div><div class="l">net des commandes − ${eur(r.fixed_cents)} de frais fixes (abonnements, assurance, frais bancaires) · ${r.full_net_pct} % du CA</div></div>
-      <div class="card kpi"><div class="l">Commandes à perte</div><div class="v ${r.loss_count ? "neg" : "pos"}">${r.loss_count}</div></div></div>
-    ${r.no_lines ? `<div class="alert warn">${r.no_lines} commande(s) sans détail d'articles : leur coût produit n'est pas compté. Réimporte l'export « Toutes les commandes » (Ventes Shopify) pour les compléter.</div>` : ""}
-    <div class="card"><details open><summary><h2 style="display:inline">Commandes (${r.count})</h2></summary><div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${rows || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
-      <p class="mut" style="font-size:.85rem">Net = CA − produits − frais de carte (1,5 % + 0,25 €) − URSSAF − provision impôt − envoi (coût réel du colis si importé pour ${r.ship_real_count}/${r.count} commandes, sinon moyenne ${eur(r.ship_cost_cents)}, ${esc(r.ship_source)}) − part de pub (${eur(r.pub_month_cents)} du mois ÷ ${r.orders_month} commandes du mois = ${eur(r.pub_each_cents)}).</p></details></div>
+  el.innerHTML = `<div class="card"><div class="row"><input type="month" id="rm" value="${r.month}" style="max-width:11rem"><span class="mut">Les articles non reconnus dépendent du mois choisi.</span></div></div>
     ${unk ? `<div class="card"><h2>Articles non reconnus</h2><p class="mut">Ces noms Shopify ne correspondent à aucun produit de ton catalogue, ou n'ont pas de coût : ils sont comptés à 0 € dans le calcul, mais restent signalés. Pour une plante ou une crevette que tu élèves toi-même, saisis <b>0</b> : c'est accepté comme un vrai coût. Lie-les au bon produit (le nom Shopify devient un alias) ou crée un produit.</p><div class="tw"><table><tr><th>Article Shopify</th><th class="n">Qté</th><th>Action</th></tr>${unk}</table></div></div>` : ""}
-    <div class="card"><details><summary><h2 style="display:inline">Frais de port réels (${sh.parcels.length} colis${sh.unassigned.length ? `, ${sh.unassigned.length} à rattacher` : ""})</h2></summary>
-      <div class="alert info">Pour ajouter des factures ou un export de colis → onglet <a href="#depot"><b>Dépôt</b></a>.</div>
-      ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
-      <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
-      ${sh.unassigned.length ? `<div class="alert warn"><b>${sh.unassigned.length} colis à rattacher à une commande</b> (la facture ne donne pas le numéro de commande). Choisis ou tape le numéro : le coût réel remplace alors la moyenne pour cette commande.</div>
-        <div class="tw"><table><tr><th>Date</th><th>Transporteur · destinataire</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}${u.recipient ? ` · <b>${esc(u.recipient)}</b>` : ""}${(u.suggest || []).length ? `<div style="margin-top:.25rem">${u.suggest.map(c => `<button class="sec" data-sg="${u.id}" data-o="${esc(c.name)}" style="font-size:.75rem;margin:.1rem">${esc(c.name)} · ${esc(c.customer || "?")} · ${dfr(c.paid_date)} · ${eur(c.gross_cents)}</button>`).join("")}</div>` : ""}</td><td class="n">${eur(u.cost_cents)}</td>
-          <td><input data-ai="${u.id}" list="cand${u.id}" placeholder="n° commande" size="9" value="${esc((u.order_name || "").replace("#", ""))}"><datalist id="cand${u.id}">${u.candidates.map(c => `<option value="${esc(c.name.replace("#", ""))}">${esc(c.name)} · ${dfr(c.paid_date)} · ${esc(c.customer || "")} · ${eur(c.gross_cents)}</option>`).join("")}</datalist></td>
-          <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
-      ${sh.unassigned.some(u => u.date && u.date < "2026-01-01") ? '<p><button class="sec" id="po">Supprimer les colis d\'avant 2026 sans commande</button> <span class="mut">(aucune commande de 2025 dans l\'application : ils ne peuvent pas être rattachés)</span></p>' : ""}
-      ${sh.unassigned.length > 1 ? '<p><button class="pri" id="aa">Rattacher automatiquement ceux qui sont sûrs</button> <span class="mut">(une seule commande possible à cette date)</span></p>' : ""}
-      <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></details></div>
-    <div class="card"><details><summary><b>Coûts des produits</b> (${prods.length})</summary>
+    <div class="alert info">Le coût de chaque produit sert à calculer la marge brute dans Rentabilité.</div>
+    <div class="card"><h2>Coûts des produits (${prods.length})</h2>
       <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
       ${prods.map(p => `<tr data-p="${p.id}"><td><input data-f="name" value="${esc(p.name)}" size="22"><br><input data-f="aliases" value="${esc(p.aliases)}" size="22" placeholder="autres noms Shopify, séparés par des virgules" class="mut"></td>
         <td class="n"><input data-f="units" value="${p.units_per_pot}" size="3" inputmode="numeric"></td>
@@ -253,47 +234,30 @@ async function pRent(el) {
       <h3>Ajouter un produit</h3><div class="row" style="flex-wrap:wrap"><input id="np" placeholder="Nom (comme sur Shopify)" style="flex:1;min-width:10rem">
         <input id="nu" placeholder="Unités / pot" size="6" value="1" inputmode="numeric"><input id="npc" placeholder="Coût du pot €" size="8" inputmode="decimal">
         <input id="nuc" placeholder="ou coût unité €" size="8" inputmode="decimal"><input id="npp" placeholder="Prix vente €" size="8" inputmode="decimal"><button class="pri" id="nb">Ajouter</button></div>
-      <p class="mut" style="font-size:.85rem">Si tu renseignes un coût de pot, le coût d'une unité est calculé (coût du pot ÷ unités par pot). Sinon saisis directement le coût d'une unité.</p></details></div>`;
-  const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
-  $("#rm").onchange = () => { el.dataset.m = $("#rm").value || MONTH; MONTH = el.dataset.m; pRent(el); };
-  bindOrderToggles(el);
-  el.querySelectorAll("[data-ua]").forEach(b => b.onclick = guard(async () => {
-    const t = b.dataset.ua, v = num(el.querySelector(`[data-uc="${CSS.escape(t)}"]`).value);
-    if (v == null) return toast("Saisis un coût");
-    await api("/products", {method: "POST", json: {name: t, units_per_pot: 1, unit_cost: v}}); toast("Ajouté"); pRent(el); }));
-  el.querySelectorAll("[data-lb]").forEach(b => b.onclick = guard(async () => {
-    const t = b.dataset.lb, id = parseInt(el.querySelector(`[data-ls="${CSS.escape(t)}"]`).value);
-    if (!id) return toast("Choisis le produit");
-    await api("/products/link", {method: "POST", json: {title: t, product_id: id}}); toast("Lié"); pRent(el); }));
-  el.querySelectorAll("[data-cs]").forEach(b => b.onclick = guard(async () => {
-    const v = num(el.querySelector(`[data-cc="${b.dataset.cs}"]`).value);
-    if (v == null) return toast("Saisis un coût");
-    await api(`/products/${b.dataset.cs}/cost`, {method: "POST", json: {unit_cost: v}}); toast("Enregistré"); pRent(el); }));
+      <p class="mut" style="font-size:.85rem">Si tu renseignes un coût de pot, le coût d'une unité est calculé (coût du pot ÷ unités par pot). Sinon saisis directement le coût d'une unité.</p></div>`;
   el.querySelectorAll("[data-sp]").forEach(b => b.onclick = guard(async () => {
     const tr = b.closest("tr"), f = k => tr.querySelector(`[data-f="${k}"]`).value;
     await api("/products", {method: "POST", json: {name: f("name"), aliases: f("aliases"), units_per_pot: parseInt(f("units")) || 1,
-      pot_cost: num(f("pot")), unit_cost: num(f("unit")), price: num(f("price"))}}); toast("Enregistré"); pRent(el); }));
+      pot_cost: num(f("pot")), unit_cost: num(f("unit")), price: num(f("price"))}}); toast("Enregistré"); pCouts(el); }));
   el.querySelectorAll("[data-dp]").forEach(b => b.onclick = guard(async () => {
     if (!confirm("Supprimer ce produit ?")) return;
-    await api("/products/" + b.dataset.dp, {method: "DELETE"}); pRent(el); }));
-  if ($("#po")) $("#po").onclick = guard(async () => {
-    if (!confirm("Supprimer tous les colis sans commande datés d'avant le début de l'historique ? Les colis rattachés à une commande ne sont pas touchés.")) return;
-    const r = await api("/shipping/purge-old", {method: "POST"}); toast(`${r.deleted} colis supprimé(s)`); pRent(el); });
-  el.querySelectorAll("[data-sg]").forEach(b => b.onclick = guard(async () => {
-    await api(`/shipping/${b.dataset.sg}/assign`, {method: "POST", json: {order: b.dataset.o}}); toast("Rattaché"); pRent(el); }));
-  if ($("#aa")) $("#aa").onclick = guard(async () => { const r = await api("/shipping/auto-assign", {method: "POST"});
-    const why = Object.entries(r.why || {}).map(([k, v]) => `${v} × ${k}`).join(" · ");
-    alert(`${r.assigned} colis rattaché(s), ${r.left} restant(s).` + (why ? `\n\nPourquoi les autres ne sont pas rattachés :\n${why}` : "")); pRent(el); });
-  el.querySelectorAll("[data-as]").forEach(b => b.onclick = guard(async () => {
-    const v = el.querySelector(`[data-ai="${b.dataset.as}"]`).value; if (!v) return toast("Saisis le numéro de commande");
-    await api(`/shipping/${b.dataset.as}/assign`, {method: "POST", json: {order: v}}); toast("Rattaché"); pRent(el); }));
-  el.querySelectorAll("[data-ds]").forEach(b => b.onclick = guard(async () => { await api("/shipping/" + b.dataset.ds, {method: "DELETE"}); pRent(el); }));
-  $("#mb").onclick = guard(async () => {
-    const c = num($("#mc").value); if (!$("#mo").value || c == null) return toast("N° de commande et coût requis");
-    await api("/shipping/manual", {method: "POST", json: {order: $("#mo").value, cost: c, carrier: $("#mt").value}}); toast("Ajouté"); pRent(el); });
+    await api("/products/" + b.dataset.dp, {method: "DELETE"}); pCouts(el); }));
   $("#nb").onclick = guard(async () => {
     await api("/products", {method: "POST", json: {name: $("#np").value, units_per_pot: parseInt($("#nu").value) || 1,
-      pot_cost: num($("#npc").value), unit_cost: num($("#nuc").value), price: num($("#npp").value)}}); toast("Ajouté"); pRent(el); });
+      pot_cost: num($("#npc").value), unit_cost: num($("#nuc").value), price: num($("#npp").value)}}); toast("Ajouté"); pCouts(el); });
+  $("#rm").onchange = () => { el.dataset.m = $("#rm").value || MONTH; MONTH = el.dataset.m; pCouts(el); };
+  el.querySelectorAll("[data-ua]").forEach(b => b.onclick = guard(async () => {
+    const t = b.dataset.ua, v = num(el.querySelector(`[data-uc="${CSS.escape(t)}"]`).value);
+    if (v == null) return toast("Saisis un coût");
+    await api("/products", {method: "POST", json: {name: t, units_per_pot: 1, unit_cost: v}}); toast("Ajouté"); pCouts(el); }));
+  el.querySelectorAll("[data-lb]").forEach(b => b.onclick = guard(async () => {
+    const t = b.dataset.lb, id = parseInt(el.querySelector(`[data-ls="${CSS.escape(t)}"]`).value);
+    if (!id) return toast("Choisis le produit");
+    await api("/products/link", {method: "POST", json: {title: t, product_id: id}}); toast("Lié"); pCouts(el); }));
+  el.querySelectorAll("[data-cs]").forEach(b => b.onclick = guard(async () => {
+    const v = num(el.querySelector(`[data-cc="${b.dataset.cs}"]`).value);
+    if (v == null) return toast("Saisis un coût");
+    await api(`/products/${b.dataset.cs}/cost`, {method: "POST", json: {unit_cost: v}}); toast("Enregistré"); pCouts(el); }));
 }
 
 // ---------- Santé de la boutique (ratios vs repères e-commerce) ----------
@@ -324,6 +288,38 @@ async function pSante(el) {
   bindYear(el, pSante);
 }
 
+// carte « Frais de port réels » du mois (liste des colis, colis à rattacher, ajout manuel) — dans Dépôt
+function portCardHtml(sh) {
+  return `<div class="card"><details><summary><h2 style="display:inline">Frais de port réels (${sh.parcels.length} colis${sh.unassigned.length ? `, ${sh.unassigned.length} à rattacher` : ""})</h2></summary>
+      ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
+      <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
+      ${sh.unassigned.length ? `<div class="alert warn"><b>${sh.unassigned.length} colis à rattacher à une commande</b> (la facture ne donne pas le numéro de commande). Choisis ou tape le numéro : le coût réel remplace alors la moyenne pour cette commande.</div>
+        <div class="tw"><table><tr><th>Date</th><th>Transporteur · destinataire</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}${u.recipient ? ` · <b>${esc(u.recipient)}</b>` : ""}${(u.suggest || []).length ? `<div style="margin-top:.25rem">${u.suggest.map(c => `<button class="sec" data-sg="${u.id}" data-o="${esc(c.name)}" style="font-size:.75rem;margin:.1rem">${esc(c.name)} · ${esc(c.customer || "?")} · ${dfr(c.paid_date)} · ${eur(c.gross_cents)}</button>`).join("")}</div>` : ""}</td><td class="n">${eur(u.cost_cents)}</td>
+          <td><input data-ai="${u.id}" list="cand${u.id}" placeholder="n° commande" size="9" value="${esc((u.order_name || "").replace("#", ""))}"><datalist id="cand${u.id}">${u.candidates.map(c => `<option value="${esc(c.name.replace("#", ""))}">${esc(c.name)} · ${dfr(c.paid_date)} · ${esc(c.customer || "")} · ${eur(c.gross_cents)}</option>`).join("")}</datalist></td>
+          <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
+      ${sh.unassigned.some(u => u.date && u.date < "2026-01-01") ? '<p><button class="sec" id="po">Supprimer les colis d\'avant 2026 sans commande</button> <span class="mut">(aucune commande de 2025 dans l\'application : ils ne peuvent pas être rattachés)</span></p>' : ""}
+      ${sh.unassigned.length > 1 ? '<p><button class="pri" id="aa">Rattacher automatiquement ceux qui sont sûrs</button> <span class="mut">(une seule commande possible à cette date)</span></p>' : ""}
+      <h3>Ajouter un colis à la main</h3><div class="row" style="flex-wrap:wrap"><input id="mo" placeholder="N° commande (ex. 1977)" size="12"><input id="mc" placeholder="Coût payé €" size="8" inputmode="decimal"><input id="mt" placeholder="Transporteur" size="12"><button class="pri" id="mb">Ajouter</button></div></details></div>`;
+}
+function bindPort(root, refresh) {
+  const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
+  if (root.querySelector("#po")) root.querySelector("#po").onclick = guard(async () => {
+    if (!confirm("Supprimer tous les colis sans commande datés d'avant le début de l'historique ? Les colis rattachés à une commande ne sont pas touchés.")) return;
+    const r = await api("/shipping/purge-old", {method: "POST"}); toast(`${r.deleted} colis supprimé(s)`); refresh(); });
+  root.querySelectorAll("[data-sg]").forEach(b => b.onclick = guard(async () => {
+    await api(`/shipping/${b.dataset.sg}/assign`, {method: "POST", json: {order: b.dataset.o}}); toast("Rattaché"); refresh(); }));
+  if (root.querySelector("#aa")) root.querySelector("#aa").onclick = guard(async () => { const r = await api("/shipping/auto-assign", {method: "POST"});
+    const why = Object.entries(r.why || {}).map(([k, v]) => `${v} × ${k}`).join(" · ");
+    alert(`${r.assigned} colis rattaché(s), ${r.left} restant(s).` + (why ? `\n\nPourquoi les autres ne sont pas rattachés :\n${why}` : "")); refresh(); });
+  root.querySelectorAll("[data-as]").forEach(b => b.onclick = guard(async () => {
+    const v = root.querySelector(`[data-ai="${b.dataset.as}"]`).value; if (!v) return toast("Saisis le numéro de commande");
+    await api(`/shipping/${b.dataset.as}/assign`, {method: "POST", json: {order: v}}); toast("Rattaché"); refresh(); }));
+  root.querySelectorAll("[data-ds]").forEach(b => b.onclick = guard(async () => { await api("/shipping/" + b.dataset.ds, {method: "DELETE"}); refresh(); }));
+  root.querySelector("#mb").onclick = guard(async () => {
+    const c = num(root.querySelector("#mc").value); if (!root.querySelector("#mo").value || c == null) return toast("N° de commande et coût requis");
+    await api("/shipping/manual", {method: "POST", json: {order: root.querySelector("#mo").value, cost: c, carrier: root.querySelector("#mt").value}}); toast("Ajouté"); refresh(); });
+}
+
 // ---------- Dépôt : tous les fichiers au même endroit ----------
 async function pDepot(el) {
   const zone = (id, title, help, accept, extra = "") => `<div class="card"><h2>${title}</h2><p class="mut">${help}</p>
@@ -341,7 +337,8 @@ async function pDepot(el) {
     ${zone("rc", "4. Justificatifs (factures, tickets)", ME.gemini_configured ? "PDF lus automatiquement par l'IA, puis rattachés à la dépense bancaire correspondante." : "PDF (lecture IA non configurée : lecture simplifiée, vérifie les montants).", "application/pdf")}
     <div class="card"><h2>Vérifier ce qui est importé</h2><div class="row">${monthPicker("vm")}</div></div>
     <div class="card"><h2>Frais de port importés, mois par mois</h2><div class="tw" id="vs"></div>
-      <p class="mut" style="font-size:.85rem">« Sans colis » = commandes du mois qui n'ont pas encore leur coût de port. Quand il vaut 0, Santé affiche « colis » pour ce mois.</p></div>
+      <p class="mut" style="font-size:.85rem">« Sans colis » = commandes du mois qui n'ont pas encore leur coût de port. Quand il vaut 0, Rentabilité affiche « colis » pour ce mois.</p></div>
+    <div id="vp2"></div>
     <div class="card"><h2>Commandes sans frais de port rattachés (mois choisi ci-dessus)</h2><div class="tw" id="vx"></div>
       <p class="mut" style="font-size:.85rem">Ce sont les commandes qui n'ont encore aucun colis. Cherche leur colis dans tes factures ou ta liste Sendcloud / La Poste : une commande remise en main propre n'en a pas, c'est normal.</p></div>
     <div class="card"><h2>Commandes Shopify</h2><div class="tw" id="vo"></div></div>
@@ -374,7 +371,11 @@ async function pDepot(el) {
       await api("/shipping/manual", {method: "POST", json: {order: b.dataset.ma, cost: v}}); toast(`Colis ajouté à ${b.dataset.ma}`); showMissing(); showShip();
     }));
   });
-  $("#vm").onchange = () => { showOrders(); showMissing(); }; showOrders(); showShip(); showMissing();
+  const showPort = guard(async () => {
+    const sh = await api("/shipping?month=" + $("#vm").value);
+    $("#vp2").innerHTML = portCardHtml(sh); bindPort($("#vp2"), showPort);
+  });
+  $("#vm").onchange = () => { showOrders(); showMissing(); showPort(); }; showOrders(); showShip(); showMissing(); showPort();
   const files = id => { const fs = [...$("#" + id + "f").files]; if (!fs.length) { toast("Choisis un ou plusieurs fichiers"); return null; } return fs; };
   const busy = async (id, fn) => { $("#" + id + "b").disabled = true; try { await fn(); $("#" + id + "f").value = ""; } finally { $("#" + id + "b").disabled = false; } };
   const ok = t => `<div class="alert info">${t}</div>`, ko = t => `<div class="alert danger">${t}</div>`;
@@ -459,7 +460,7 @@ const LAB = {cotisation_rate: "Cotisations sociales (% du CA)", cfp_rate: "Forma
   liberatoire_enabled: "Versement libératoire (1 = oui, 0 = non)", liberatoire_rate: "Taux libératoire (%)", abattement: "Abattement BIC (%)",
   plafond_ca: "Plafond CA micro-BIC (€)", seuil_tva: "Seuil franchise TVA (€)", seuil_tva_majore: "Seuil TVA majoré (€)",
   count_shopify_adjustments: "Ajustements Shopify comptés en charge (1 = oui, 0 = non : déjà dans le CA)", card_fee_pct: "Frais de carte estimés (% du CA)", card_fee_fixed: "Frais de carte fixes (€ par commande)",
-  acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)", ship_real_from: "Santé : expédition d'après les colis réels à partir du mois (AAAA-MM, vide = jamais)", packaging_per_order: "Carton + emballage par commande (€, ajouté au coût réel du colis)", ship_cost_per_order: "Envoi moyen par commande (€, vide = calculé) — sert si le colis réel n'est pas importé"};
+  acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)", ship_real_from: "Rentabilité : expédition d'après les colis réels à partir du mois (AAAA-MM, vide = jamais)", packaging_per_order: "Carton + emballage par commande (€, ajouté au coût réel du colis)", ship_cost_per_order: "Envoi moyen par commande (€, vide = calculé) — sert si le colis réel n'est pas importé"};
 async function pSet(el) {
   const s = await api("/settings"), rules = await api("/rules");
   el.innerHTML = `<div class="card"><h2>Taux et seuils</h2><p class="mut">À vérifier chaque année sur autoentrepreneur.urssaf.fr (valeurs par défaut : vente de marchandises).</p>

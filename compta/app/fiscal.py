@@ -35,7 +35,8 @@ DEFAULTS = {
     "acre_cotisation_rate": "6.15", # % cotisations pendant l'ACRE (50 % du taux normal)
 }
 COGS = {"Achats de marchandises", "Frais d'expedition", "Emballages"}  # coût direct des produits vendus
-NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel", "Virement interne"}
+# hors dépenses d'exploitation : « Reinvestissement » = achat de matériel payé sur la trésorerie (ne change ni frais fixes ni net, seulement l'argent disponible)
+NON_OPERATING = {"Cotisations URSSAF", "Impots", "Prelevement personnel", "Virement interne", "Reinvestissement"}
 
 
 def get_settings(con) -> dict:

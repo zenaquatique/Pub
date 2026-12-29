@@ -149,7 +149,7 @@ async function pTx(el) {
       <td><select data-id="${t.id}" data-f="kind">${["recette","depense","payout","ignore","settlement"].map(k => `<option ${k === t.kind ? "selected" : ""}>${k}</option>`).join("")}</select></td>
       <td class="n ${t.amount_cents < 0 ? "neg" : "pos"}">${eur(t.amount_cents)}</td>
       <td>${t.receipts ? '<span class="tag good">✓</span>' : (t.amount_cents < 0 ? '<span class="tag bad">manque</span>' : "")}</td></tr>`).join("") +
-      `</table><datalist id="cl">${[...new Set([...cats, "A classer", "Cotisations URSSAF", "Impots", "Versement Shopify", "Versement Stripe", "Versement PayPal", "Virement interne", "Prelevement personnel"])].map(c => `<option>${esc(c)}</option>`).join("")}</datalist>`;
+      `</table><datalist id="cl">${[...new Set([...cats, "A classer", "Cotisations URSSAF", "Impots", "Versement Shopify", "Versement Stripe", "Versement PayPal", "Virement interne", "Prelevement personnel", "Reinvestissement"])].map(c => `<option>${esc(c)}</option>`).join("")}</datalist>`;
     $("#tl").querySelectorAll("[data-id]").forEach(i => i.onchange = guard(async () => {
       await api("/transactions/" + i.dataset.id, {method: "PATCH", json: {[i.dataset.f]: i.value, learn: i.dataset.f === "category"}});
       toast("Enregistré");

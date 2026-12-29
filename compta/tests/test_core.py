@@ -874,3 +874,22 @@ def test_budget_base_is_three_month_average(con):
         con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,status) VALUES(?,?,?,?,?,'paid')", (f"o{i}", f"#{i}", d, d, c))
     b = treasury.month_budget(con, 2026, 12, today=date(2026, 12, 29))
     assert b["base_ca"] == 200000 and b["base_n"] == 3
+
+
+def test_reinvestissement_is_outside_fixed_costs_and_net(con):
+    from datetime import date
+    from app import fiscal, health, profit, treasury
+    con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,status) VALUES('r1','#1','2026-11-05','2026-11-05',100000,'paid')")
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind) VALUES('u-ri','2026-11-10','IMPRIMANTE',-30000,'Reinvestissement','depense')")
+    con.commit()
+    before = health.month_ratios(con, 2026, 11)
+    con.execute("DELETE FROM transactions"); con.commit()
+    after = health.month_ratios(con, 2026, 11)
+    assert before["fixed_pct"] == after["fixed_pct"] and before["net_cents"] == after["net_cents"]
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind) VALUES('u-ri','2026-11-10','IMPRIMANTE',-30000,'Reinvestissement','depense')"); con.commit()
+    assert profit.fixed_costs(con, 2026, 11) == 0
+    b = treasury.month_budget(con, 2026, 11, today=date(2026, 11, 20))
+    assert next(e for e in b["envelopes"] if e["key"] == "fixe")["spent_cents"] == 0
+    with_ri = fiscal.month_summary(con, 2026, 11)["indicative_result"]
+    con.execute("DELETE FROM transactions"); con.commit()
+    assert with_ri == fiscal.month_summary(con, 2026, 11)["indicative_result"]      # « bénéfice actuel » inchangé aussi

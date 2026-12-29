@@ -67,7 +67,10 @@ def month_budget(con, year: int, month: int, today: date | None = None) -> dict:
     base = round(sum(hist) / len(hist)) if hist else (prev["ca"] or cur["ca"])
     base_n = len(hist)
     spent: dict[str, dict[str, int]] = {k: {} for k, _, _ in ENVELOPES}
-    add = lambda cat, cents: spent[_env(cat)].__setitem__(cat, spent[_env(cat)].get(cat, 0) + cents)
+    def add(cat, cents):
+        if cat == "Reinvestissement":                  # payé sur la trésorerie : n'entame aucune enveloppe
+            return
+        spent[_env(cat)][cat] = spent[_env(cat)].get(cat, 0) + cents
     # 1) dépenses bancaires, au mois du prélèvement
     for r in con.execute("SELECT t.category, SUM(-t.amount_cents) c FROM transactions t WHERE t.kind='depense' "
                          "AND t.date>=? AND t.date<? GROUP BY t.category", (a.isoformat(), b.isoformat())):

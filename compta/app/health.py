@@ -24,6 +24,8 @@ def month_ratios(con, year: int, month: int) -> dict | None:
         return None
     by = {"stock": 0, "pub": 0, "logistics": 0, "fixed": 0}
     for e in s["expenses"]:
+        if e["category"] in fiscal.NON_OPERATING:      # réinvestissement, prélèvements sociaux… : pas des frais du mois
+            continue
         env = treasury._env(e["category"])
         k = {"stock": "stock", "pub": "pub", "logistique": "logistics", "paiement": "logistics", "fixe": "fixed"}.get(env)
         if k:

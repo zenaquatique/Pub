@@ -293,7 +293,7 @@ async function pSante(el) {
       const line = (lab, k) => `<tr><td>${lab}</td><td class="n">${eur(T[k])}</td><td class="n">${eur(O[k])}</td><td class="n ${Math.abs(T[k] - O[k]) < 100 ? "mut" : "neg"}">${T[k] - O[k] ? eur(T[k] - O[k]) : "–"}</td></tr>`;
       $("#sor").insertAdjacentHTML("beforeend", `<details><summary><b>Pourquoi deux pourcentages ?</b> (tableau : ${c.table_net_pct} % · commandes : ${r.full_net_pct} %)</summary>
         <div class="tw"><table><tr><th>Poste du mois</th><th class="n">Tableau mois par mois</th><th class="n">Commande par commande</th><th class="n">Écart</th></tr>
-        ${line("Coût des produits vendus", "cogs")}${line("Publicité", "pub")}${line("Logistique + frais de paiement", "logistics")}${line("Frais fixes", "fixed")}${line("URSSAF", "levies")}${line("Provision d'impôt", "tax")}
+        ${line("Chiffre d'affaires", "ca")}${line("Coût des produits vendus", "cogs")}${line("Publicité", "pub")}${line("Logistique + frais de paiement", "logistics")}${line("Frais fixes", "fixed")}${line("URSSAF", "levies")}${line("Provision d'impôt", "tax")}
         <tr><th>Bénéfice</th><th class="n">${eur(c.table_net_cents)}</th><th class="n">${eur(r.full_net_cents)}</th><th class="n">${eur(c.table_net_cents - r.full_net_cents)}</th></tr></table></div>
         <p class="mut">Un écart en rouge (plus de 1 €) montre le poste qui explique la différence entre les deux pourcentages.</p></details>`);
     }

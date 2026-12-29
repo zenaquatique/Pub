@@ -947,3 +947,20 @@ def test_readonly_token(con):
     with pytest.raises(HTTPException) as e:
         security.token_user("GET", "/api/health", t["token"])
     assert e.value.status_code == 401                                                                          # expiré
+
+
+def test_other_income_gets_levies_in_sold_parcel_months(con):
+    from app import health, profit
+    for i, (oid, name, gross) in enumerate([("b1", "#3101", 5000), ("b2", "#3102", 6000)]):
+        con.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,?,0,'paid','')", (oid, name, f"2026-12-0{i + 2}", f"2026-12-0{i + 2}", gross))
+        con.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES(?,1,'Plante autre',1,500)", (oid,))
+        con.execute("INSERT INTO shipments(ref,order_name,date,cost_cents) VALUES(?,?,?,300)", (f"q{i}", name, f"2026-12-0{i + 2}"))
+    con.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents,cost_confirmed) VALUES('Plante autre','',1,NULL,100,500,1)")
+    con.execute("INSERT INTO transactions(uid,date,label,amount_cents,category,kind,account) VALUES('dep1','2026-12-04','DEPOT ESPECES',20000,'Autre','recette','x')")
+    con.commit()
+    h = health.month_ratios(con, 2026, 12)
+    p = profit.month_profit(con, 2026, 12)
+    assert h["ca_cents"] == p["revenue_cents"] + 20000
+    # les 200 € hors commandes supportent leur part d'URSSAF et d'impôt : net = net des commandes + 200 € − cotisations − impôt sur ces 200 €
+    extra_cost = round(20000 * p["urssaf_rate"]) + round(20000 * p["tax_rate"])
+    assert h["net_cents"] == p["full_net_cents"] + 20000 - extra_cost

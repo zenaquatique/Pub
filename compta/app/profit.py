@@ -96,7 +96,7 @@ def month_profit(con, year: int, month: int) -> dict:
     tot = lambda k: sum(x[k] for x in out)
     rev = tot("revenue_cents")
     fixed = fixed_costs(con, year, month)
-    return {"fixed_cents": fixed, "full_net_cents": tot("net_cents") - fixed,
+    return {"urssaf_rate": urssaf_rate, "tax_rate": tax_rate, "fixed_cents": fixed, "full_net_cents": tot("net_cents") - fixed,
             "full_net_pct": round((tot("net_cents") - fixed) / rev * 100, 1) if rev else 0,"month": f"{year}-{month:02d}", "orders": out, "count": len(out),
             "revenue_cents": rev, "cogs_cents": tot("cogs_cents"), "gross_margin_cents": tot("gross_margin_cents"),
             "net_cents": tot("net_cents"), "net_pct": round(tot("net_cents") / rev * 100, 1) if rev else 0,

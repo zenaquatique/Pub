@@ -436,7 +436,7 @@ def profit_month(month: str, uid: int = Auth):
             sm = lambda k: sum(x[k] for x in o)
             p["compare"] = {
                 "table_net_cents": h["net_cents"], "table_net_pct": h["net_pct"], "table": h["parts_cents"],
-                "orders": {"cogs": sm("cogs_cents"), "pub": sm("pub_cents"), "logistics": sm("card_cents") + sm("ship_cents"),
+                "orders": {"ca": p["revenue_cents"], "cogs": sm("cogs_cents"), "pub": sm("pub_cents"), "logistics": sm("card_cents") + sm("ship_cents"),
                            "fixed": p["fixed_cents"], "levies": sm("urssaf_cents"), "tax": sm("tax_cents")}}
         return p
 

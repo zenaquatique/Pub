@@ -77,10 +77,14 @@ def month_ratios(con, year: int, month: int) -> dict | None:
         by["logistics"] = sum(x["card_cents"] + x["ship_cents"] for x in o)
         levies = sum(x["urssaf_cents"] for x in o)
         tax = sum(x["tax_cents"] for x in o)
+        extra = ca - pm["revenue_cents"]                  # CA qui ne vient pas des commandes Shopify (ex. recette en espèces) : cotisations et impôt aussi
+        if extra > 0:
+            levies += round(extra * pm["urssaf_rate"])
+            tax += round(extra * pm["tax_rate"])
         by["fixed"] = pm["fixed_cents"]
     net = ca - cogs - by["pub"] - by["logistics"] - by["fixed"] - levies - tax
     pct = lambda v: round(v / ca * 100, 1)
-    parts = {"cogs": cogs, "pub": by["pub"], "logistics": by["logistics"], "fixed": by["fixed"], "levies": levies, "tax": tax}
+    parts = {"ca": ca, "cogs": cogs, "pub": by["pub"], "logistics": by["logistics"], "fixed": by["fixed"], "levies": levies, "tax": tax}
     r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "ship_basis": ship_basis, "ship_why": ship_why, "why_not_sold": why, "cogs_cents": cogs,
          "gross_pct": pct(ca - cogs), "marketing_pct": pct(by["pub"]), "logistics_pct": pct(by["logistics"]),
          "fixed_pct": pct(by["fixed"]), "levies_pct": pct(levies + tax), "net_cents": net, "net_pct": pct(net), "parts_cents": parts}

@@ -429,7 +429,16 @@ def profit_month(month: str, uid: int = Auth):
     except (ValueError, AssertionError):
         raise HTTPException(400, "Mois invalide (AAAA-MM)")
     with db.db() as con:
-        return profit.month_profit(con, y, m)
+        p = profit.month_profit(con, y, m)
+        h = health.month_ratios(con, y, m)           # même mois vu par le tableau « mois par mois » : sert à expliquer l'écart
+        if h and p["count"]:
+            o = p["orders"]
+            sm = lambda k: sum(x[k] for x in o)
+            p["compare"] = {
+                "table_net_cents": h["net_cents"], "table_net_pct": h["net_pct"], "table": h["parts_cents"],
+                "orders": {"cogs": sm("cogs_cents"), "pub": sm("pub_cents"), "logistics": sm("card_cents") + sm("ship_cents"),
+                           "fixed": p["fixed_cents"], "levies": sm("urssaf_cents"), "tax": sm("tax_cents")}}
+        return p
 
 
 @app.get("/api/health")

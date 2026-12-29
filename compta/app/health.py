@@ -71,9 +71,10 @@ def month_ratios(con, year: int, month: int) -> dict | None:
     levies = s["prelevements_total"]
     net = ca - cogs - by["pub"] - by["logistics"] - by["fixed"] - levies - tax
     pct = lambda v: round(v / ca * 100, 1)
+    parts = {"cogs": cogs, "pub": by["pub"], "logistics": by["logistics"], "fixed": by["fixed"], "levies": levies, "tax": tax}
     r = {"month": f"{year}-{month:02d}", "ca_cents": ca, "basis": "vendu" if sold else "acheté", "ship_basis": ship_basis, "ship_why": ship_why, "why_not_sold": why, "cogs_cents": cogs,
          "gross_pct": pct(ca - cogs), "marketing_pct": pct(by["pub"]), "logistics_pct": pct(by["logistics"]),
-         "fixed_pct": pct(by["fixed"]), "levies_pct": pct(levies + tax), "net_cents": net, "net_pct": pct(net)}
+         "fixed_pct": pct(by["fixed"]), "levies_pct": pct(levies + tax), "net_cents": net, "net_pct": pct(net), "parts_cents": parts}
     r["status"] = {"gross": status("gross", r["gross_pct"]), "marketing": status("marketing", r["marketing_pct"]),
                    "logistics": status("logistics", r["logistics_pct"]), "net": status("net", r["net_pct"])}
     return r

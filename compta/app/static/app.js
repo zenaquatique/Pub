@@ -282,7 +282,10 @@ async function pSante(el) {
     MONTH = $("#sm").value || MONTH;
     const r = await api("/profit?month=" + MONTH);
     $("#sor").innerHTML = `<div class="tw"><table><tr><th>Date</th><th>Commande</th><th class="n">CA</th><th class="n">Produits</th><th class="n">Net</th><th class="n">%</th></tr>${orderRowsHtml(r.orders) || '<tr><td colspan="6" class="mut">Aucune commande ce mois-ci.</td></tr>'}</table></div>
-      <p class="mut">${r.count} commande(s) · net ${eur(r.net_cents)} (${r.net_pct} % du CA) · ${r.loss_count} à perte</p>`;
+      <p class="mut">${r.count} commande(s) · ${r.loss_count} à perte</p>
+      <table style="max-width:32rem"><tr><td>Net des commandes (avant frais fixes)</td><td class="n">${eur(r.net_cents)}</td><td class="n">${r.net_pct} %</td></tr>
+        <tr><td>− Frais fixes du mois (abonnements, assurance…)</td><td class="n">${eur(r.fixed_cents)}</td><td></td></tr>
+        <tr><th>= Bénéfice complet du mois</th><th class="n ${r.full_net_cents < 0 ? "neg" : "pos"}">${eur(r.full_net_cents)}</th><th class="n ${r.full_net_cents < 0 ? "neg" : "pos"}">${r.full_net_pct} %</th></tr></table>`;
     bindOrderToggles($("#sor"));
   });
   $("#so").addEventListener("toggle", () => { if ($("#so").open) loadSo(); });

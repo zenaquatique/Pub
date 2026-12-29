@@ -923,3 +923,27 @@ def test_table_and_orders_agree_for_sold_parcel_months(con):
     p = profit.month_profit(con, 2026, 12)
     assert h["basis"] == "vendu" and h["ship_basis"] == "colis"
     assert h["net_cents"] == p["full_net_cents"]                      # plus aucun écart entre le tableau mois par mois et les commandes
+
+
+def test_readonly_token(con):
+    import pytest
+    from fastapi import HTTPException
+    from app import security, db
+    uid = 1
+    con.commit()                                  # le fixture garde une transaction ouverte : on la libère avant que security ouvre sa connexion
+    t = security.new_token(uid, "test")
+    assert t["token"].startswith("cpt_")
+    assert con.execute("SELECT COUNT(*) FROM api_tokens WHERE token_hash=?", (t["token"],)).fetchone()[0] == 0     # jamais stocké en clair
+    assert security.token_user("GET", "/api/health", t["token"]) == uid
+    for method, path in [("POST", "/api/rules"), ("DELETE", "/api/products/1"), ("PUT", "/api/settings"), ("GET", "/api/tokens"),
+                         ("GET", "/api/receipts/3/file"), ("GET", "/api/reports/2/download")]:
+        with pytest.raises(HTTPException) as e:
+            security.token_user(method, path, t["token"])
+        assert e.value.status_code == 403
+    with pytest.raises(HTTPException) as e:
+        security.token_user("GET", "/api/health", "cpt_faux")
+    assert e.value.status_code == 401
+    con.execute("UPDATE api_tokens SET expires_at='2000-01-01 00:00:00'"); con.commit()
+    with pytest.raises(HTTPException) as e:
+        security.token_user("GET", "/api/health", t["token"])
+    assert e.value.status_code == 401                                                                          # expiré

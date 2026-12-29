@@ -712,6 +712,33 @@ def download_report(rid: int, inline: bool = False, uid: int = Auth):
                         content_disposition_type="inline" if inline else "attachment")
 
 
+# ---------- Jetons d'accès en lecture seule (pour qu'un assistant puisse consulter les chiffres sans le mot de passe) ----------
+SessionAuth = Depends(security.session_user)
+
+
+class TokenIn(BaseModel):
+    label: str = ""
+
+
+@app.post("/api/tokens")
+def token_create(body: TokenIn, uid: int = SessionAuth):
+    return security.new_token(uid, body.label or "Lecture seule")
+
+
+@app.get("/api/tokens")
+def token_list(uid: int = SessionAuth):
+    with db.db() as con:
+        return [dict(r) for r in con.execute("SELECT id,label,created_at,expires_at,last_used_at FROM api_tokens WHERE uid=? ORDER BY id DESC", (uid,))]
+
+
+@app.delete("/api/tokens/{tid}")
+def token_revoke(tid: int, uid: int = SessionAuth):
+    with db.db() as con:
+        con.execute("DELETE FROM api_tokens WHERE id=? AND uid=?", (tid, uid))
+        con.commit()
+    return {"ok": True}
+
+
 # ---------- Réglages ----------
 @app.get("/api/settings")
 def get_settings(uid: int = Auth):

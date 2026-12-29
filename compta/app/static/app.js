@@ -478,7 +478,7 @@ const LAB = {cotisation_rate: "Cotisations sociales (% du CA)", cfp_rate: "Forma
   count_shopify_adjustments: "Ajustements Shopify comptés en charge (1 = oui, 0 = non : déjà dans le CA)", card_fee_pct: "Frais de carte estimés (% du CA)", card_fee_fixed: "Frais de carte fixes (€ par commande)",
   acre_end: "Fin de l'ACRE (AAAA-MM-JJ, vide = aucune)", acre_cotisation_rate: "Cotisations pendant l'ACRE (%)", ship_real_from: "Rentabilité : expédition d'après les colis réels à partir du mois (AAAA-MM, vide = jamais)", packaging_per_order: "Carton + emballage par commande (€, ajouté au coût réel du colis)", ship_cost_per_order: "Envoi moyen par commande (€, vide = calculé) — sert si le colis réel n'est pas importé"};
 async function pSet(el) {
-  const s = await api("/settings"), rules = await api("/rules");
+  const s = await api("/settings"), rules = await api("/rules"), toks = await api("/tokens");
   el.innerHTML = `<div class="card"><h2>Taux et seuils</h2><p class="mut">À vérifier chaque année sur autoentrepreneur.urssaf.fr (valeurs par défaut : vente de marchandises).</p>
     ${Object.entries(LAB).map(([k, t]) => `<label>${t}</label><input data-k="${k}" value="${esc(s[k])}">`).join("")}
     <label>Fréquence de déclaration URSSAF</label><select data-k="urssaf_frequency"><option value="monthly" ${s.urssaf_frequency === "monthly" ? "selected" : ""}>Mensuelle</option><option value="quarterly" ${s.urssaf_frequency === "quarterly" ? "selected" : ""}>Trimestrielle</option></select>
@@ -488,6 +488,14 @@ async function pSet(el) {
       <select id="rt"><option>depense</option><option>recette</option><option>payout</option><option>ignore</option></select><button class="pri" id="ra">Ajouter</button></div>
     <div class="tw"><table>${rules.map(r => `<tr><td>${esc(r.keyword)}</td><td>${esc(r.category)}</td><td>${esc(r.kind)}</td><td><a href="#" data-r="${r.id}">Suppr.</a></td></tr>`).join("")}</table></div></div>
     <div class="card"><h2>Compte</h2><p class="mut">Connecté : ${esc(ME.email)}. Shopify : ${ME.shopify_configured ? "configuré" : "non configuré"}. Gemini : ${ME.gemini_configured ? "configuré" : "non configuré"}.</p></div>`;
+  el.insertAdjacentHTML("beforeend", `<div class="card"><h2>Accès en lecture seule</h2>
+    <p class="mut">Un jeton permet à un assistant de <b>consulter</b> tes chiffres sans ton mot de passe ni ton code 2FA. Il ne peut <b>rien modifier</b>, ni lire les fichiers (justificatifs, PDF). Il expire au bout de 30 jours et tu peux le révoquer ici à tout moment.</p>
+    <p><button class="pri" id="tk">Créer un jeton (30 jours)</button></p><div id="tkr"></div>
+    ${toks.length ? `<div class="tw"><table><tr><th>Créé</th><th>Expire</th><th>Dernier usage</th><th></th></tr>${toks.map(t => `<tr><td>${dfr(t.created_at.slice(0, 10))}</td><td>${dfr(t.expires_at.slice(0, 10))}</td><td>${t.last_used_at ? dfr(t.last_used_at.slice(0, 10)) : "jamais"}</td><td><button class="sec" data-tr="${t.id}">Révoquer</button></td></tr>`).join("")}</table></div>` : '<p class="mut">Aucun jeton actif.</p>'}</div>`);
+  $("#tk").onclick = guard(async () => { const r = await api("/tokens", {method: "POST", json: {label: "Lecture seule"}});
+    $("#tkr").innerHTML = `<div class="alert warn"><b>Copie ce jeton maintenant : il ne sera plus jamais affiché.</b><br><input readonly value="${esc(r.token)}" style="width:100%" onclick="this.select()">
+      <p class="mut">Ne le colle pas dans une conversation : donne-le uniquement via le formulaire sécurisé qu'on t'indique. Valable jusqu'au ${dfr(r.expires_at.slice(0, 10))}.</p></div>`; });
+  el.querySelectorAll("[data-tr]").forEach(b => b.onclick = guard(async () => { if (!confirm("Révoquer ce jeton ?")) return; await api("/tokens/" + b.dataset.tr, {method: "DELETE"}); pSet(el); }));
   $("#ss").onclick = guard(async () => { const o = {}; el.querySelectorAll("[data-k]").forEach(i => o[i.dataset.k] = i.value);
     await api("/settings", {method: "PUT", json: o}); toast("Réglages enregistrés"); });
   $("#ra").onclick = guard(async () => { const r = await api("/rules", {method: "POST", json: {keyword: $("#rk").value, category: $("#rc").value, kind: $("#rt").value}});

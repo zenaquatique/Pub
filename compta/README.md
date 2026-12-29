@@ -33,3 +33,9 @@ Déploiement : voir [DEPLOY.md](DEPLOY.md).
 - **Rentabilité** : bénéfice de chaque commande (coût des produits, coût réel du colis + carton, pub, URSSAF…), catalogue de coûts produits, ajout manuel d'un colis.
 - **Rentabilité** (ex-Santé) : ratios mensuels et annuels comparés aux repères e-commerce, et commandes une par une (bloc repliable). Les coûts des produits sont dans Réglages › Coûts produits, les frais de port réels dans Dépôt.
 - **Banque / Justificatifs** : classer les opérations, corriger les justificatifs déjà lus.
+
+## Accès en lecture seule (jeton)
+
+Réglages › « Accès en lecture seule » : crée un jeton `cpt_…` (30 jours, révocable). Il s'envoie en `Authorization: Bearer …` et n'autorise
+que les requêtes **GET** (aucune modification), jamais la gestion des jetons ni les fichiers (justificatifs, PDF). Seul son hachage SHA-256 est stocké.
+Ne jamais le coller dans un chat ni le commiter.

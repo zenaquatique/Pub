@@ -22,9 +22,8 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], rent: ["Rentabilité", pRent], sante: ["Santé", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   rap: ["Rapports", pRap], set: ["Réglages", pSet]};
 // barre du haut : chaque entrée regroupe des pages (les liens #dash, #mois, #tx… restent valables)
-const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["URSSAF", [["urssaf", "URSSAF"]]],
-  ["Rentabilité", [["rent", "Rentabilité"]]], ["Santé", [["sante", "Santé"]]],
-  ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["Réglages", [["set", "Réglages"], ["rap", "Rapports"]]]];
+const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["Rentabilité", [["rent", "Rentabilité"]]], ["Santé", [["sante", "Santé"]]],
+  ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["URSSAF", [["urssaf", "URSSAF"]]], ["Réglages", [["set", "Réglages"], ["rap", "Rapports"]]]];
 function page() { return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
 window.addEventListener("hashchange", render);
 

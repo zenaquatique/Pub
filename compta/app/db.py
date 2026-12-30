@@ -66,6 +66,8 @@ CREATE TABLE IF NOT EXISTS shipments(
   id INTEGER PRIMARY KEY, ref TEXT UNIQUE NOT NULL, order_name TEXT, date TEXT, carrier TEXT DEFAULT '',
   weight_g INTEGER, cost_cents INTEGER NOT NULL, source TEXT DEFAULT '', invoice TEXT DEFAULT '');
 CREATE INDEX IF NOT EXISTS ix_ship_order ON shipments(order_name);
+CREATE TABLE IF NOT EXISTS stock_history(
+  day TEXT NOT NULL, item_id INTEGER NOT NULL, qty REAL NOT NULL, PRIMARY KEY(day, item_id));
 CREATE TABLE IF NOT EXISTS stock_items(
   id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, name TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'plantes',
   qty REAL NOT NULL DEFAULT 0, min_qty REAL NOT NULL DEFAULT 0, target_qty REAL NOT NULL DEFAULT 0,

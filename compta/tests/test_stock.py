@@ -117,3 +117,24 @@ def test_suggested_thresholds_follow_sales(sc):
     assert sg["Cryptocoryne lucens"]["suggest_min"] == 0                                # rien vendu : pas d'alerte
     n = stock.apply_thresholds(sc, [{"id": h["id"], "min_qty": 13, "target_qty": 26}])
     assert n == 1 and stock.overview(sc)["reorder_count"] == 1                          # stock 3 <= 13
+
+
+def test_history_dashboard_and_moves(sc):
+    from datetime import date, timedelta
+    sc.execute("DELETE FROM stock_history"); sc.execute("DELETE FROM orders"); sc.execute("DELETE FROM order_lines")
+    stock.upsert(sc, [{"name": "Egeria densa", "qty": 10}, {"name": "Dormeur", "qty": 4}], "manuel")
+    iid = sc.execute("SELECT id FROM stock_items WHERE name='Egeria densa'").fetchone()["id"]
+    today = date(2026, 12, 30)
+    sc.execute("DELETE FROM stock_history")
+    sc.execute("INSERT INTO stock_history VALUES(?,?,?)", ((today - timedelta(days=5)).isoformat(), iid, 10))
+    sc.execute("INSERT INTO stock_history VALUES(?,?,?)", (today.isoformat(), iid, 4))
+    sc.execute("UPDATE stock_items SET qty=4 WHERE id=?", (iid,))
+    sc.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES('o1','#1','2026-12-20','2026-12-20',1000,0,'paid','')")
+    sc.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES('o1',1,'Egeria densa',9,100)")
+    d = stock.dashboard(sc, days=90, today=today)
+    assert d["units"] == 8 and d["items_count"] == 2
+    assert [x["units"] for x in d["series"]] == [10, 4]
+    assert d["moves"][0]["name"] == "Egeria densa" and d["moves"][0]["delta"] == -6
+    assert d["cover"][0]["name"] == "Egeria densa" and d["cover"][0]["days"] == 40      # 4 en stock, 9 vendus en 90 j = 0,1 / j
+    assert [x["name"] for x in d["dormant"]] == ["Dormeur"] and d["dormant_count"] == 1
+    assert stock.dashboard(sc)["categories"]

@@ -48,3 +48,4 @@ table.cmp .tag{font-size:.58rem;padding:0 .3rem;margin:.1rem .1rem 0 0}table.cmp
 .sctl{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.sqty{display:inline-flex;align-items:center;gap:.3rem}.smin{display:inline-flex;align-items:center;gap:.3rem;margin:0}
 .sd{margin-top:.5rem;background:#f4f9fb;border-radius:8px;padding:.4rem}
 .sctl{gap:.35rem}.sctl input{width:3.6rem;padding:.4rem .3rem}.smin input{width:4.4rem}.sctl .sec,.sctl .pri{padding:.45rem .7rem}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:.8rem}.kpi{background:#fff;border:1px solid #d5e3e8;border-radius:12px;padding:.7rem;text-align:center}.kpi b{display:block;font-size:1.35rem}.kpi small{color:#5b6b73;font-size:.75rem}

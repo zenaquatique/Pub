@@ -21,12 +21,12 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 // ---------- Navigation ----------
 const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], sante: ["Rentabilité", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   couts: ["Coûts produits", pCouts], rap: ["Rapports", pRap], set: ["Réglages", pSet],
-  thresholds: ["Seuils proposés", pThresholds], hub: ["Menu", pHub], stock: ["Suivi des stocks", pStock], reorder: ["À recommander", pReorder], stockset: ["Source et réglages", pStockSet]};
+  stockdash: ["Tableau de bord", pStockDash], thresholds: ["Seuils proposés", pThresholds], hub: ["Menu", pHub], stock: ["Suivi des stocks", pStock], reorder: ["À recommander", pReorder], stockset: ["Source et réglages", pStockSet]};
 // barre du haut : chaque entrée regroupe des pages (les liens #dash, #mois, #tx… restent valables)
 const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["Rentabilité", [["sante", "Rentabilité"]]],
   ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["URSSAF", [["urssaf", "URSSAF"]]], ["Réglages", [["set", "Réglages"], ["couts", "Coûts produits"], ["rap", "Rapports"]]]];
-const STOCK_NAV = [["Suivi", [["stock", "Suivi des stocks"], ["thresholds", "Seuils proposés"]]], ["À recommander", [["reorder", "À recommander"]]], ["Réglages", [["stockset", "Source et réglages"]]]];
-const STOCK_PAGES = new Set(["stock", "reorder", "stockset", "thresholds"]);
+const STOCK_NAV = [["Tableau de bord", [["stockdash", "Tableau de bord"]]], ["Suivi", [["stock", "Suivi des stocks"], ["thresholds", "Seuils proposés"]]], ["À recommander", [["reorder", "À recommander"]]], ["Réglages", [["stockset", "Source et réglages"]]]];
+const STOCK_PAGES = new Set(["stockdash", "stock", "reorder", "stockset", "thresholds"]);
 function page() { if (location.hash === "#rent") location.hash = "#sante"; return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "hub"; }
 window.addEventListener("hashchange", render);
 
@@ -657,7 +657,7 @@ async function pHub(el) {
   const sub = !st ? "" : st.reorder_count ? `<span class="tag bad">${st.reorder_count} à recommander</span>` : st.items.length ? "Tout est en ordre" : "Pas encore d'articles";
   el.innerHTML = `<div class="hub">
     <a class="hubt" href="#dash"><span>💶</span><b>Comptabilité</b><small>Résultat, trésorerie, URSSAF, rentabilité</small></a>
-    <a class="hubt" href="#stock"><span>📦</span><b>Gestion des stocks</b><small>Suivi, seuils, à recommander</small><small>${sub}</small></a></div>`;
+    <a class="hubt" href="#stockdash"><span>📦</span><b>Gestion des stocks</b><small>Suivi, seuils, à recommander</small><small>${sub}</small></a></div>`;
 }
 
 // ---------- Gestion des stocks ----------
@@ -776,4 +776,38 @@ async function pThresholds(el) {
     const items = [...el.querySelectorAll(".si")].map(r => ({id: +r.dataset.id, min_qty: qn(r.querySelector('[data-f="min"]').value), target_qty: qn(r.querySelector('[data-f="tg"]').value)}));
     const r = await api("/stock/apply", {method: "POST", json: {items}}); toast(`${r.updated} seuils enregistrés`); location.hash = "#reorder";
   });
+}
+
+
+function lineSvg(pts, color, fmt) {
+  if (!pts.length) return '<p class="mut">Pas encore d\'historique.</p>';
+  const W = 340, H = 120, X0 = 30, vals = pts.map(p => p.v), hi = Math.max(1, ...vals), lo = 0;
+  const xx = i => X0 + (pts.length === 1 ? (W - X0) / 2 : i * (W - X0) / (pts.length - 1)), yy = v => 8 + (hi - v) / (hi - lo) * H;
+  const grid = [0, .5, 1].map(t => { const v = lo + (hi - lo) * t; return `<line x1="${X0}" x2="${W + 8}" y1="${yy(v)}" y2="${yy(v)}" stroke="#e3e9ec"/><text x="${X0 - 3}" y="${yy(v) + 3}" font-size="7" text-anchor="end" fill="#6a7c84">${fmt(v)}</text>`; }).join("");
+  const d = x => x.slice(8) + "/" + x.slice(5, 7);
+  const first = `<text x="${X0}" y="${H + 24}" font-size="7.5" fill="#6a7c84">${d(pts[0].day)}</text>`, last = pts.length > 1 ? `<text x="${W + 8}" y="${H + 24}" font-size="7.5" text-anchor="end" fill="#6a7c84">${d(pts[pts.length - 1].day)}</text>` : "";
+  return `<svg viewBox="0 0 ${W + 12} ${H + 30}" width="100%">${grid}${first}${last}<polyline fill="none" stroke="${color}" stroke-width="2" points="${pts.map((p, i) => xx(i) + "," + yy(p.v)).join(" ")}"/>` +
+    pts.map((p, i) => `<circle cx="${xx(i)}" cy="${yy(p.v)}" r="2.4" fill="${color}"><title>${d(p.day)} : ${fmt(p.v)}</title></circle>`).join("") + "</svg>";
+}
+function barRows(rows, fmt, color) {
+  const mx = Math.max(1, ...rows.map(r => r.v));
+  return rows.map(r => `<div style="margin:.35rem 0"><div style="display:flex;justify-content:space-between;font-size:.9rem"><span>${esc(r.l)}</span><b>${fmt(r.v)}</b></div><div style="background:#e8f0f3;border-radius:4px;height:.55rem"><div style="width:${Math.max(2, r.v / mx * 100)}%;background:${color};height:100%;border-radius:4px"></div></div></div>`).join("");
+}
+
+async function pStockDash(el) {
+  const d = await api("/stock/dashboard");
+  if (!d.items_count) { el.innerHTML = `<div class="card"><p class="mut">Aucun article pour l'instant. Ajoute-en dans <a href="#stock">Suivi</a> ou branche ton tableur dans <a href="#stockset">Réglages</a>.</p></div>`; return; }
+  const k = (v, l, c) => `<div class="kpi"><b ${c ? `class="${c}"` : ""}>${v}</b><small>${l}</small></div>`;
+  const dt = x => x.slice(8) + "/" + x.slice(5, 7);
+  el.innerHTML = `<div class="kpis">${k(d.units, "unités en stock")}${k(eur(d.value_cents), "valeur au coût" + (d.unpriced ? ` (${d.unpriced} sans coût)` : ""))}${k(d.out_of_stock, "en rupture (articles qui se vendent)", d.out_of_stock ? "neg" : "")}${k(d.reorder_count, "à recommander (≈ " + eur(d.reorder_cost_cents) + ")", d.reorder_count ? "neg" : "")}</div>
+    <div class="card"><h2>Évolution du stock</h2>${d.series.length < 2 ? '<p class="mut" style="font-size:.85rem">L\'historique commence aujourd\'hui : une photo du stock est prise à chaque mise à jour (toutes les 6 h avec le tableur). Le graphique se remplira au fil des jours.</p>' : ""}
+      <h3 style="font-size:.95rem;margin:.4rem 0">Unités</h3>${lineSvg(d.series.map(x => ({day: x.day, v: x.units})), "#0b6e8a", v => Math.round(v))}
+      <h3 style="font-size:.95rem;margin:.4rem 0">Valeur au coût (€)</h3>${lineSvg(d.series.map(x => ({day: x.day, v: x.value_cents})), "#16a34a", v => Math.round(v / 100) + " €")}</div>
+    <div class="card"><h2>Par catégorie</h2>${barRows(d.categories.map(c => ({l: `${c.label} · ${c.count} articles`, v: c.units})), v => v + " u.", "#0b6e8a")}
+      <div class="tw"><table><tr><th>Catégorie</th><th class="n">Unités</th><th class="n">Valeur</th><th class="n">Ruptures</th></tr>${d.categories.map(c => `<tr><td>${esc(c.label)}</td><td class="n">${c.units}</td><td class="n">${eur(c.value_cents)}</td><td class="n ${c.out ? "neg" : ""}">${c.out}</td></tr>`).join("")}</table></div></div>
+    <div class="card"><h2>Bientôt en rupture</h2><p class="mut" style="font-size:.85rem">Nombre de jours que tient le stock au rythme des ventes des 90 derniers jours.</p>
+      ${d.cover.length ? `<div class="tw"><table><tr><th>Article</th><th class="n">Stock</th><th class="n">Vendus 90 j</th><th class="n">Tient</th></tr>${d.cover.map(c => `<tr><td>${esc(c.name)}</td><td class="n">${c.qty}</td><td class="n">${c.sold}</td><td class="n ${c.days <= 7 ? "neg" : ""}"><b>${c.days <= 0 ? "rupture" : c.days + " j"}</b></td></tr>`).join("")}</table></div>` : '<p class="mut">Pas de vente retrouvée.</p>'}</div>
+    <div class="card"><h2>Stock qui dort</h2><p class="mut" style="font-size:.85rem">En stock mais sans aucune vente en 90 jours : ${d.dormant_count} article(s)${d.dormant_value_cents ? ", ≈ " + eur(d.dormant_value_cents) + " immobilisés" : ""}. Attention aux plantes et crevettes, qui ne se gardent pas.</p>
+      ${d.dormant.length ? `<div class="tw"><table><tr><th>Article</th><th class="n">Stock</th><th class="n">Valeur</th></tr>${d.dormant.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${x.qty}</td><td class="n">${x.value_cents ? eur(x.value_cents) : "—"}</td></tr>`).join("")}</table></div>` : ""}</div>
+    <div class="card"><h2>Derniers mouvements</h2>${d.moves.length ? `<div class="tw"><table><tr><th>Jour</th><th>Article</th><th class="n">Avant → après</th></tr>${d.moves.map(m => `<tr><td>${dt(m.day)}</td><td>${esc(m.name)}</td><td class="n ${m.delta < 0 ? "neg" : "pos"}">${m.from} → ${m.to} (${m.delta > 0 ? "+" : ""}${m.delta})</td></tr>`).join("")}</table></div>` : '<p class="mut" style="font-size:.85rem">Aucun mouvement enregistré pour l\'instant : ils apparaîtront dès que le stock changera entre deux mises à jour.</p>'}</div>`;
 }

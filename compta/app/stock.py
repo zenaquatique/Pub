@@ -142,6 +142,7 @@ def upsert(con, rows: list[dict], source: str) -> dict:
             con.execute("UPDATE stock_items SET qty=?, min_qty=?, supplier=CASE WHEN supplier='' THEN ? ELSE supplier END, updated_at=?, source=? WHERE id=?",
                         (r["qty"], min_qty, r.get("supplier", ""), now, source, cur["id"]))
             updated += 1
+    snapshot(con)
     return {"created": created, "updated": updated}
 
 
@@ -336,3 +337,55 @@ def apply_thresholds(con, rows: list[dict]) -> int:
             continue
         n += con.execute("UPDATE stock_items SET min_qty=?, target_qty=? WHERE id=?", (mn, tg, int(r["id"]))).rowcount
     return n
+
+
+# ---------- Historique et tableau de bord ----------
+def snapshot(con, today: date | None = None) -> None:
+    """Photo du stock du jour (une ligne par article et par jour ; la dernière photo du jour l'emporte)."""
+    day = (today or date.today()).isoformat()
+    con.execute("INSERT OR REPLACE INTO stock_history(day,item_id,qty) SELECT ?,id,qty FROM stock_items", (day,))
+
+
+def dashboard(con, days: int = 90, today: date | None = None) -> dict:
+    today = today or date.today()
+    ov = overview(con)
+    items = ov["items"]
+    sold = sales_by_item(con, days, today)
+    value = lambda i: (i["qty"] * i["unit_cost_cents"]) if i["unit_cost_cents"] else 0
+    by_cat = {}
+    for i in items:
+        c = by_cat.setdefault(i["category"], {"label": CATEGORIES[i["category"]], "count": 0, "units": 0, "value_cents": 0, "out": 0})
+        c["count"] += 1; c["units"] += i["qty"]; c["value_cents"] += round(value(i)); c["out"] += 1 if i["qty"] <= 0 and sold.get(i["id"]) else 0
+    # couverture : combien de jours tient le stock au rythme des ventes récentes
+    cover, dormant = [], []
+    for i in items:
+        q = sold.get(i["id"], 0)
+        if q > 0:
+            daily = q / days
+            cover.append({"id": i["id"], "name": i["name"], "qty": i["qty"], "sold": _fmt(q), "days": round(i["qty"] / daily) if daily else None})
+        elif i["qty"] > 0:
+            dormant.append({"id": i["id"], "name": i["name"], "qty": i["qty"], "category": i["category"], "value_cents": round(value(i))})
+    cover.sort(key=lambda x: (x["days"], x["name"].lower()))
+    dormant.sort(key=lambda x: (-x["value_cents"], -x["qty"]))
+    # évolution : unités et valeur par jour (valeur au coût actuel)
+    cost = {i["id"]: i["unit_cost_cents"] or 0 for i in items}
+    hist: dict[str, dict] = {}
+    for r in con.execute("SELECT day,item_id,qty FROM stock_history WHERE day>=? ORDER BY day", ((today - timedelta(days=days)).isoformat(),)):
+        h = hist.setdefault(r["day"], {"day": r["day"], "units": 0, "value_cents": 0})
+        h["units"] += r["qty"]; h["value_cents"] += round(r["qty"] * cost.get(r["item_id"], 0))
+    series = [{"day": d["day"], "units": _fmt(d["units"]), "value_cents": d["value_cents"]} for d in hist.values()]
+    # derniers mouvements : variations d'un jour de photo à l'autre
+    moves = []
+    names = {i["id"]: i["name"] for i in items}
+    last: dict[int, tuple] = {}
+    for r in con.execute("SELECT day,item_id,qty FROM stock_history ORDER BY day, item_id"):
+        prev = last.get(r["item_id"])
+        if prev is not None and prev[1] != r["qty"] and r["item_id"] in names:
+            moves.append({"day": r["day"], "name": names[r["item_id"]], "from": _fmt(prev[1]), "to": _fmt(r["qty"]), "delta": _fmt(r["qty"] - prev[1])})
+        last[r["item_id"]] = (r["day"], r["qty"])
+    moves.sort(key=lambda m: (m["day"], m["name"]), reverse=True)
+    return {"items_count": len(items), "units": _fmt(sum(i["qty"] for i in items)), "value_cents": sum(round(value(i)) for i in items),
+            "unpriced": sum(1 for i in items if i["qty"] > 0 and not i["unit_cost_cents"]),
+            "out_of_stock": sum(1 for i in items if i["qty"] <= 0 and sold.get(i["id"])), "reorder_count": ov["reorder_count"],
+            "reorder_cost_cents": ov["reorder_cost_cents"], "categories": list(by_cat.values()), "cover": cover[:15], "dormant": dormant[:15],
+            "dormant_count": len(dormant), "dormant_value_cents": sum(d["value_cents"] for d in dormant), "series": series, "moves": moves[:30]}

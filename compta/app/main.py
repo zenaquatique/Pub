@@ -790,6 +790,7 @@ def stock_save(body: StockIn, uid: int = Auth):
                 raise HTTPException(400, "Un article porte déjà ce nom")
             con.execute("INSERT INTO stock_items(key,name,category,qty,min_qty,target_qty,unit,supplier,note,updated_at,source) VALUES(?,?,?,?,?,?,?,?,?,?,'manuel')",
                         (key, name, body.category, body.qty, body.min_qty, body.target_qty, body.unit.strip(), body.supplier.strip(), body.note.strip(), now))
+        stock.snapshot(con)
     return {"ok": True}
 
 
@@ -797,6 +798,7 @@ def stock_save(body: StockIn, uid: int = Auth):
 def stock_delete(item_id: int, uid: int = Auth):
     with db.db() as con:
         con.execute("DELETE FROM stock_items WHERE id=?", (item_id,))
+        con.execute("DELETE FROM stock_history WHERE item_id=?", (item_id,))
     return {"ok": True}
 
 
@@ -821,6 +823,13 @@ def stock_sync(uid: int = Auth):
 
 class ThresholdsIn(BaseModel):
     items: list[dict]
+
+
+@app.get("/api/stock/dashboard")
+def stock_dashboard(uid: int = Auth):
+    with db.db() as con:
+        stock.snapshot(con)          # photo du jour : le graphique démarre dès la première ouverture
+        return stock.dashboard(con)
 
 
 @app.get("/api/stock/suggest")

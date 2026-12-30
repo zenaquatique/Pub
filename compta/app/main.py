@@ -824,9 +824,9 @@ class ThresholdsIn(BaseModel):
 
 
 @app.get("/api/stock/suggest")
-def stock_suggest(weeks: float = 3, uid: int = Auth):
+def stock_suggest(weeks: float = 3, ratio: float = 1.5, uid: int = Auth):
     with db.db() as con:
-        return stock.suggest(con, weeks)
+        return stock.suggest(con, weeks, ratio=max(1.0, min(ratio, 4.0)))
 
 
 @app.post("/api/stock/apply")

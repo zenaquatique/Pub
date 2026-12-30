@@ -112,7 +112,7 @@ def test_suggested_thresholds_follow_sales(sc):
         sc.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES(?,1,?,?,100)", (f"o{i}", title, q))
     sg = {x["name"]: x for x in stock.suggest(sc, weeks=3, days=90, today=today)}
     h = sg["Hygrophila polysperma"]
-    assert h["sold"] == 52 and h["suggest_min"] == 13 and h["suggest_target"] == 26     # 52 en 90 j = 4,05 / semaine -> 12,2 -> 13
+    assert h["sold"] == 52 and h["suggest_min"] == 13 and h["suggest_target"] == 20     # 52 en 90 j = 4,05 / semaine -> 12,2 -> 13
     assert sg["Rampe LED 54/64"]["suggest_min"] == 1                                    # petite vente : au moins 1
     assert sg["Cryptocoryne lucens"]["suggest_min"] == 0                                # rien vendu : pas d'alerte
     n = stock.apply_thresholds(sc, [{"id": h["id"], "min_qty": 13, "target_qty": 26}])

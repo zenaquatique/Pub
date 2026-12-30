@@ -313,8 +313,8 @@ def sales_by_item(con, days: int = 90, today: date | None = None) -> dict:
     return sold
 
 
-def suggest(con, weeks: float = 3, days: int = 90, today: date | None = None) -> list[dict]:
-    """Seuil = ventes de `weeks` semaines ; cible = le double. Arrondi à l'unité supérieure ; 0 si l'article n'a rien vendu."""
+def suggest(con, weeks: float = 3, days: int = 90, today: date | None = None, ratio: float = 1.5) -> list[dict]:
+    """Seuil = ventes de `weeks` semaines ; cible = seuil x ratio (1,5 par défaut). Arrondi à l'unité supérieure ; 0 si l'article n'a rien vendu."""
     weeks = max(0.5, min(float(weeks), 26))
     sold = sales_by_item(con, days, today)
     out = []
@@ -324,7 +324,7 @@ def suggest(con, weeks: float = 3, days: int = 90, today: date | None = None) ->
         smin = math.ceil(weekly * weeks - 1e-9) if q else 0
         out.append({"id": r["id"], "name": r["name"], "category": r["category"], "qty": _fmt(r["qty"]), "min_qty": _fmt(r["min_qty"]),
                     "target_qty": _fmt(r["target_qty"]), "sold": _fmt(q), "weekly": round(weekly, 2),
-                    "suggest_min": smin, "suggest_target": smin * 2})
+                    "suggest_min": smin, "suggest_target": math.ceil(smin * ratio - 1e-9)})
     return out
 
 

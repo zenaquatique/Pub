@@ -1,10 +1,12 @@
 """Gestion des stocks : lecture d'un tableur (CSV publié ou collé), seuils de réapprovisionnement, liste « à recommander »."""
 import csv
+import difflib
 import io
 import ipaddress
+import math
 import re
 import socket
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -277,3 +279,60 @@ def sync_job():
                 sync(con)
     except Exception:  # un tableur injoignable ne doit jamais faire tomber le planificateur
         pass
+
+
+# ---------- Seuils proposés d'après les ventes ----------
+def _best_item(title_key: str, items: list) -> tuple | None:
+    """Article du stock qui correspond le mieux à un titre de commande (None si rien de convaincant)."""
+    best, score = None, 0.0
+    for it in items:
+        k = it["key"]
+        if k == title_key:
+            return it, 1.0
+        r = difflib.SequenceMatcher(None, title_key, k).ratio()
+        if r > score:
+            best, score = it, r
+    return (best, score) if best is not None and score >= 0.84 else None
+
+
+def sales_by_item(con, days: int = 90, today: date | None = None) -> dict:
+    """Unités vendues sur la période, par article du stock (les packs ne sont pas décomposés)."""
+    today = today or date.today()
+    since = (today - timedelta(days=days)).isoformat()
+    items = [dict(r) for r in con.execute("SELECT id,key FROM stock_items")]
+    sold: dict[int, float] = {}
+    cache: dict[str, int | None] = {}
+    for r in con.execute("SELECT l.title, SUM(l.qty) q FROM order_lines l JOIN orders o ON o.id=l.order_id "
+                         "WHERE o.paid_date>=? GROUP BY l.title", (since,)):
+        tk = norm(r["title"])
+        if tk not in cache:
+            m = _best_item(tk, items)
+            cache[tk] = m[0]["id"] if m else None
+        if cache[tk] is not None:
+            sold[cache[tk]] = sold.get(cache[tk], 0) + r["q"]
+    return sold
+
+
+def suggest(con, weeks: float = 3, days: int = 90, today: date | None = None) -> list[dict]:
+    """Seuil = ventes de `weeks` semaines ; cible = le double. Arrondi à l'unité supérieure ; 0 si l'article n'a rien vendu."""
+    weeks = max(0.5, min(float(weeks), 26))
+    sold = sales_by_item(con, days, today)
+    out = []
+    for r in con.execute("SELECT id,name,category,qty,min_qty,target_qty FROM stock_items ORDER BY name COLLATE NOCASE"):
+        q = sold.get(r["id"], 0)
+        weekly = q / (days / 7)
+        smin = math.ceil(weekly * weeks - 1e-9) if q else 0
+        out.append({"id": r["id"], "name": r["name"], "category": r["category"], "qty": _fmt(r["qty"]), "min_qty": _fmt(r["min_qty"]),
+                    "target_qty": _fmt(r["target_qty"]), "sold": _fmt(q), "weekly": round(weekly, 2),
+                    "suggest_min": smin, "suggest_target": smin * 2})
+    return out
+
+
+def apply_thresholds(con, rows: list[dict]) -> int:
+    n = 0
+    for r in rows:
+        mn, tg = float(r["min_qty"]), float(r.get("target_qty", 0))
+        if mn < 0 or tg < 0:
+            continue
+        n += con.execute("UPDATE stock_items SET min_qty=?, target_qty=? WHERE id=?", (mn, tg, int(r["id"]))).rowcount
+    return n

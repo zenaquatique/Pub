@@ -21,12 +21,12 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 // ---------- Navigation ----------
 const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], sante: ["Rentabilité", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
   couts: ["Coûts produits", pCouts], rap: ["Rapports", pRap], set: ["Réglages", pSet],
-  hub: ["Menu", pHub], stock: ["Suivi des stocks", pStock], reorder: ["À recommander", pReorder], stockset: ["Source et réglages", pStockSet]};
+  thresholds: ["Seuils proposés", pThresholds], hub: ["Menu", pHub], stock: ["Suivi des stocks", pStock], reorder: ["À recommander", pReorder], stockset: ["Source et réglages", pStockSet]};
 // barre du haut : chaque entrée regroupe des pages (les liens #dash, #mois, #tx… restent valables)
 const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["Rentabilité", [["sante", "Rentabilité"]]],
   ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["URSSAF", [["urssaf", "URSSAF"]]], ["Réglages", [["set", "Réglages"], ["couts", "Coûts produits"], ["rap", "Rapports"]]]];
-const STOCK_NAV = [["Suivi", [["stock", "Suivi des stocks"]]], ["À recommander", [["reorder", "À recommander"]]], ["Réglages", [["stockset", "Source et réglages"]]]];
-const STOCK_PAGES = new Set(["stock", "reorder", "stockset"]);
+const STOCK_NAV = [["Suivi", [["stock", "Suivi des stocks"], ["thresholds", "Seuils proposés"]]], ["À recommander", [["reorder", "À recommander"]]], ["Réglages", [["stockset", "Source et réglages"]]]];
+const STOCK_PAGES = new Set(["stock", "reorder", "stockset", "thresholds"]);
 function page() { if (location.hash === "#rent") location.hash = "#sante"; return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "hub"; }
 window.addEventListener("hashchange", render);
 
@@ -754,4 +754,24 @@ async function pStockSet(el) {
     try { const r = await api("/stock/sync", {method: "POST"}); toast(`${r.created} créés, ${r.updated} mis à jour`); } finally { pStockSet(el); }
   });
   el.querySelector("#si").onclick = guard(async () => { const r = await api("/stock/import", {method: "POST", json: {text: el.querySelector("#st").value}}); toast(`${r.created} créés, ${r.updated} mis à jour`); pStockSet(el); });
+}
+
+
+async function pThresholds(el) {
+  const weeks = +(el.dataset.w || 3);
+  const rows = await api("/stock/suggest?weeks=" + weeks);
+  const sold = rows.filter(r => r.sold > 0).sort((a, b) => b.sold - a.sold);
+  const none = rows.length - sold.length;
+  el.innerHTML = `<div class="card"><h2>Seuils proposés d'après tes ventes</h2>
+    <p class="mut">Seuil = ce que tu vends en <b>${weeks} semaines</b> (ventes des 90 derniers jours) ; cible = le double. Les packs ne sont pas décomptés article par article. Les articles jamais vendus ne reçoivent aucun seuil (${none}). Corrige les chiffres si besoin, puis valide.</p>
+    <p><label>Couvrir <select id="tw">${[1, 2, 3, 4, 6].map(w => `<option ${w === weeks ? "selected" : ""}>${w}</option>`).join("")}</select> semaines de ventes</label></p>
+    ${sold.length ? `<div class="slist">${sold.map(r => `<div class="si" data-id="${r.id}"><div class="sn"><b>${esc(r.name)}</b> <span class="mut">${r.sold} vendus · stock ${r.qty}${r.min_qty ? " · seuil actuel " + r.min_qty : ""}</span></div>
+      <div class="sctl"><label class="smin">Seuil <input data-f="min" value="${r.suggest_min}" inputmode="decimal"></label><label class="smin">Cible <input data-f="tg" value="${r.suggest_target}" inputmode="decimal"></label></div></div>`).join("")}</div>
+      <p><button class="pri" id="ta">Appliquer ces seuils (${sold.length} articles)</button></p>` : `<p class="mut">Aucune vente retrouvée sur les 90 derniers jours : importe d'abord tes commandes (Dépôt).</p>`}</div>`;
+  el.querySelector("#tw").onchange = e => { el.dataset.w = e.target.value; pThresholds(el); };
+  const b = el.querySelector("#ta");
+  if (b) b.onclick = guard(async () => {
+    const items = [...el.querySelectorAll(".si")].map(r => ({id: +r.dataset.id, min_qty: qn(r.querySelector('[data-f="min"]').value), target_qty: qn(r.querySelector('[data-f="tg"]').value)}));
+    const r = await api("/stock/apply", {method: "POST", json: {items}}); toast(`${r.updated} seuils enregistrés`); location.hash = "#reorder";
+  });
 }

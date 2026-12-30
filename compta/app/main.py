@@ -819,6 +819,22 @@ def stock_sync(uid: int = Auth):
             raise HTTPException(400, str(e))
 
 
+class ThresholdsIn(BaseModel):
+    items: list[dict]
+
+
+@app.get("/api/stock/suggest")
+def stock_suggest(weeks: float = 3, uid: int = Auth):
+    with db.db() as con:
+        return stock.suggest(con, weeks)
+
+
+@app.post("/api/stock/apply")
+def stock_apply(body: ThresholdsIn, uid: int = Auth):
+    with db.db() as con:
+        return {"updated": stock.apply_thresholds(con, body.items)}
+
+
 @app.post("/api/stock/import")
 def stock_import(body: StockText, uid: int = Auth):
     with db.db() as con:

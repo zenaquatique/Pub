@@ -99,3 +99,21 @@ def test_web_page_instead_of_csv_gives_clear_error():
     with pytest.raises(ValueError) as e:
         stock.parse_table("<!DOCTYPE html><html lang=\"de-DE\"><head><script>x</script></head></html>")
     assert "page web" in str(e.value) and "DOCTYPE" not in str(e.value)
+
+
+def test_suggested_thresholds_follow_sales(sc):
+    from datetime import date
+    sc.execute("DELETE FROM orders"); sc.execute("DELETE FROM order_lines")
+    stock.upsert(sc, [{"name": "Hygrophila polysperma", "qty": 3}, {"name": "Cryptocoryne lucens", "qty": 9}, {"name": "Rampe LED 54/64", "qty": 2}], "manuel")
+    today = date(2026, 12, 30)
+    for i, (title, q, d) in enumerate([("Hygrophila Polysperma", 26, "2026-12-01"), ("Hygrophila polysperma", 26, "2026-11-10"),
+                                       ("Rampe LED 54/64", 1, "2026-10-20"), ("Pack Débutant", 9, "2026-12-02"), ("Plante trop ancienne", 50, "2026-06-01")]):
+        sc.execute("INSERT INTO orders(id,name,paid_date,created_date,gross_cents,refunded_cents,status,customer) VALUES(?,?,?,?,?,0,'paid','')", (f"o{i}", f"#{i}", d, d, 1000))
+        sc.execute("INSERT INTO order_lines(order_id,line_no,title,qty,price_cents) VALUES(?,1,?,?,100)", (f"o{i}", title, q))
+    sg = {x["name"]: x for x in stock.suggest(sc, weeks=3, days=90, today=today)}
+    h = sg["Hygrophila polysperma"]
+    assert h["sold"] == 52 and h["suggest_min"] == 13 and h["suggest_target"] == 26     # 52 en 90 j = 4,05 / semaine -> 12,2 -> 13
+    assert sg["Rampe LED 54/64"]["suggest_min"] == 1                                    # petite vente : au moins 1
+    assert sg["Cryptocoryne lucens"]["suggest_min"] == 0                                # rien vendu : pas d'alerte
+    n = stock.apply_thresholds(sc, [{"id": h["id"], "min_qty": 13, "target_qty": 26}])
+    assert n == 1 and stock.overview(sc)["reorder_count"] == 1                          # stock 3 <= 13

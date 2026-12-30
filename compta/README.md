@@ -39,3 +39,13 @@ Déploiement : voir [DEPLOY.md](DEPLOY.md).
 Réglages › « Accès en lecture seule » : crée un jeton `cpt_…` (30 jours, révocable). Il s'envoie en `Authorization: Bearer …` et n'autorise
 que les requêtes **GET** (aucune modification), jamais la gestion des jetons ni les fichiers (justificatifs, PDF). Seul son hachage SHA-256 est stocké.
 Ne jamais le coller dans un chat ni le commiter.
+
+## Menu d'accueil et gestion des stocks
+
+L'application s'ouvre sur un menu **ZenAquatique** : *Comptabilité* (tout ce qui existait) ou *Gestion des stocks*.
+Stocks : onglets **Suivi** (quantité et seuil de chaque article, boutons − / +), **À recommander** (articles sous leur seuil, quantité
+conseillée, coût estimé d'après les coûts produits, bouton « Copier la liste ») et **Source et réglages**.
+La quantité vient d'un tableur : lien CSV public (lu toutes les 6 h et à la demande) ou tableau collé. Colonnes détectées
+automatiquement (« Produit »/« Stock »…) ou nommées dans les réglages ; seuils et catégories saisis à la main ne sont jamais écrasés.
+Le lien doit être en https et pointer vers un site public (contrôle anti-SSRF). Rappels sur téléphone : étape suivante (Web Push, clés VAPID à créer sur le serveur).
+

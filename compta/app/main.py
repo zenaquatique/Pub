@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import version, health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv
+from . import version, health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv, stock
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -739,6 +739,93 @@ def token_revoke(tid: int, uid: int = SessionAuth):
         con.execute("DELETE FROM api_tokens WHERE id=? AND uid=?", (tid, uid))
         con.commit()
     return {"ok": True}
+
+
+# ---------- Gestion des stocks ----------
+class StockIn(BaseModel):
+    id: int | None = None
+    name: str
+    category: str = "plantes"
+    qty: float = 0
+    min_qty: float = 0
+    target_qty: float = 0
+    unit: str = ""
+    supplier: str = ""
+    note: str = ""
+
+
+class StockConf(BaseModel):
+    url: str = ""
+    col_name: str = ""
+    col_qty: str = ""
+
+
+class StockText(BaseModel):
+    text: str
+
+
+@app.get("/api/stock")
+def stock_overview(uid: int = Auth):
+    with db.db() as con:
+        return stock.overview(con)
+
+
+@app.post("/api/stock")
+def stock_save(body: StockIn, uid: int = Auth):
+    name = body.name.strip()
+    if not name or body.category not in stock.CATEGORIES or min(body.qty, body.min_qty, body.target_qty) < 0:
+        raise HTTPException(400, "Nom, catégorie ou quantités invalides")
+    from datetime import datetime
+    now = datetime.now().isoformat(timespec="seconds")
+    with db.db() as con:
+        key = stock.norm(name)
+        clash = con.execute("SELECT id FROM stock_items WHERE key=?", (key,)).fetchone()
+        if body.id:
+            if clash and clash["id"] != body.id:
+                raise HTTPException(400, "Un article porte déjà ce nom")
+            con.execute("UPDATE stock_items SET key=?,name=?,category=?,qty=?,min_qty=?,target_qty=?,unit=?,supplier=?,note=?,updated_at=?,source='manuel' WHERE id=?",
+                        (key, name, body.category, body.qty, body.min_qty, body.target_qty, body.unit.strip(), body.supplier.strip(), body.note.strip(), now, body.id))
+        else:
+            if clash:
+                raise HTTPException(400, "Un article porte déjà ce nom")
+            con.execute("INSERT INTO stock_items(key,name,category,qty,min_qty,target_qty,unit,supplier,note,updated_at,source) VALUES(?,?,?,?,?,?,?,?,?,?,'manuel')",
+                        (key, name, body.category, body.qty, body.min_qty, body.target_qty, body.unit.strip(), body.supplier.strip(), body.note.strip(), now))
+    return {"ok": True}
+
+
+@app.delete("/api/stock/{item_id}")
+def stock_delete(item_id: int, uid: int = Auth):
+    with db.db() as con:
+        con.execute("DELETE FROM stock_items WHERE id=?", (item_id,))
+    return {"ok": True}
+
+
+@app.put("/api/stock/settings")
+def stock_settings(body: StockConf, uid: int = Auth):
+    with db.db() as con:
+        try:
+            stock.save_conf(con, body.url, body.col_name, body.col_qty)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/stock/sync")
+def stock_sync(uid: int = Auth):
+    with db.db() as con:
+        try:
+            return stock.sync(con)
+        except Exception as e:  # lien injoignable, colonnes absentes…
+            raise HTTPException(400, str(e))
+
+
+@app.post("/api/stock/import")
+def stock_import(body: StockText, uid: int = Auth):
+    with db.db() as con:
+        try:
+            return stock.import_text(con, body.text)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
 
 # ---------- Réglages ----------

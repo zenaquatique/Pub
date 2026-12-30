@@ -20,20 +20,24 @@ const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast(
 
 // ---------- Navigation ----------
 const PAGES = {dash: ["Tableau de bord", pDash], depot: ["Dépôt", pDepot], mois: ["Mois", pMois], treso: ["Trésorerie", pTreso], urssaf: ["URSSAF", pUrssaf], sante: ["Rentabilité", pSante], tx: ["Banque", pTx], rec: ["Justificatifs", pRec],
-  couts: ["Coûts produits", pCouts], rap: ["Rapports", pRap], set: ["Réglages", pSet]};
+  couts: ["Coûts produits", pCouts], rap: ["Rapports", pRap], set: ["Réglages", pSet],
+  hub: ["Menu", pHub], stock: ["Suivi des stocks", pStock], reorder: ["À recommander", pReorder], stockset: ["Source et réglages", pStockSet]};
 // barre du haut : chaque entrée regroupe des pages (les liens #dash, #mois, #tx… restent valables)
 const NAV = [["Accueil", [["dash", "Tableau de bord"], ["mois", "Mois"]]], ["Trésorerie", [["treso", "Trésorerie"]]], ["Rentabilité", [["sante", "Rentabilité"]]],
   ["Dépôt", [["depot", "Envoyer des fichiers"], ["tx", "Banque"], ["rec", "Justificatifs"]]], ["URSSAF", [["urssaf", "URSSAF"]]], ["Réglages", [["set", "Réglages"], ["couts", "Coûts produits"], ["rap", "Rapports"]]]];
-function page() { if (location.hash === "#rent") location.hash = "#sante"; return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "dash"; }
+const STOCK_NAV = [["Suivi", [["stock", "Suivi des stocks"]]], ["À recommander", [["reorder", "À recommander"]]], ["Réglages", [["stockset", "Source et réglages"]]]];
+const STOCK_PAGES = new Set(["stock", "reorder", "stockset"]);
+function page() { if (location.hash === "#rent") location.hash = "#sante"; return location.hash.slice(1) in PAGES ? location.hash.slice(1) : "hub"; }
 window.addEventListener("hashchange", render);
 
 async function render() {
   const root = $("#app");
   if (!ME) { try { ME = await api("/me"); } catch { return loginView(root); } }
   const cur = page();
-  root.innerHTML = `<header><h1>💧 ${esc(ME.company)} · Compta <small style="font-weight:400;font-size:.6rem;opacity:.6">v ${esc(ME.version || "?")}</small></h1><button id="out">Quitter</button></header>
-    <nav>${NAV.map(([t, subs]) => `<a href="#${subs[0][0]}" class="${subs.some(x => x[0] === cur) ? "on" : ""}">${t}</a>`).join("")}</nav>
-    ${(() => { const g = NAV.find(([, subs]) => subs.some(x => x[0] === cur)); return g && g[1].length > 1 ? `<div class="subnav">${g[1].map(([k, t]) => `<a href="#${k}" class="${k === cur ? "on" : ""}">${t}</a>`).join("")}</div>` : ""; })()}
+  const nav = STOCK_PAGES.has(cur) ? STOCK_NAV : NAV;
+  root.innerHTML = `<header><h1><a href="#hub" style="color:inherit;text-decoration:none">💧 ${esc(ME.company)}</a> · ${STOCK_PAGES.has(cur) ? "Stocks" : cur === "hub" ? "Menu" : "Compta"} <small style="font-weight:400;font-size:.6rem;opacity:.6">v ${esc(ME.version || "?")}</small></h1><button id="out">Quitter</button></header>
+    ${cur === "hub" ? "" : `<nav><a href="#hub">⌂ Menu</a>${nav.map(([t, subs]) => `<a href="#${subs[0][0]}" class="${subs.some(x => x[0] === cur) ? "on" : ""}">${t}</a>`).join("")}</nav>`}
+    ${(() => { const g = nav.find(([, subs]) => subs.some(x => x[0] === cur)); return g && g[1].length > 1 ? `<div class="subnav">${g[1].map(([k, t]) => `<a href="#${k}" class="${k === cur ? "on" : ""}">${t}</a>`).join("")}</div>` : ""; })()}
     <main id="main">Chargement…</main>`;
   $("#out").onclick = guard(async () => { await api("/logout", {method: "POST"}); ME = null; render(); });
   guard(PAGES[cur][1])($("#main"));
@@ -309,7 +313,7 @@ function portCardHtml(sh) {
   return `<div class="card"><details><summary><h2 style="display:inline">Frais de port réels (${sh.parcels.length} colis${sh.unassigned.length ? `, ${sh.unassigned.length} à rattacher` : ""})</h2></summary>
       ${sh.parcels.length ? `<p><b>${sh.parcels.length}</b> colis ce mois-ci : port payé au transporteur <b>${eur(sh.cost_cents)}</b>, port encaissé auprès des clients <b>${eur(sh.paid_cents)}</b> → <b class="${sh.balance_cents < 0 ? "neg" : "pos"}">${sh.balance_cents < 0 ? "tu perds " : "tu gagnes "}${eur(Math.abs(sh.balance_cents))}</b> sur les envois.</p>
       <div class="tw"><table><tr><th>Commande</th><th>Transporteur</th><th class="n">Poids</th><th class="n">Payé</th><th class="n">Encaissé</th><th></th></tr>${sh.parcels.map(x => `<tr><td>${esc(x.order_name || "?")}</td><td>${esc(x.carrier)}</td><td class="n">${x.weight_g ? (x.weight_g / 1000).toFixed(2) + " kg" : ""}</td><td class="n">${eur(x.cost_cents)}</td><td class="n">${x.paid != null ? eur(x.paid) : ""}</td><td><button class="sec" data-ds="${x.id}">✕</button></td></tr>`).join("")}</table></div>` : `<p class="mut">Aucun colis importé pour ce mois-ci. ${r.ship_real_count ? "" : "La rentabilité utilise la moyenne : " + eur(r.ship_cost_cents) + " par commande."}</p>`}
-      ${sh.unassigned.length ? `<div class="alert warn"><b>${sh.unassigned.length} colis à rattacher à une commande</b> (la facture ne donne pas le numéro de commande). Choisis ou tape le numéro : le coût réel remplace alors la moyenne pour cette commande.</div>
+      ${sh.unassigned.length ? `<div class="alert warning"><b>${sh.unassigned.length} colis à rattacher à une commande</b> (la facture ne donne pas le numéro de commande). Choisis ou tape le numéro : le coût réel remplace alors la moyenne pour cette commande.</div>
         <div class="tw"><table><tr><th>Date</th><th>Transporteur · destinataire</th><th class="n">Coût</th><th>Commande</th><th></th></tr>${sh.unassigned.map(u => `<tr><td>${dfr(u.date)}</td><td>${esc(u.carrier)}${u.recipient ? ` · <b>${esc(u.recipient)}</b>` : ""}${(u.suggest || []).length ? `<div style="margin-top:.25rem">${u.suggest.map(c => `<button class="sec" data-sg="${u.id}" data-o="${esc(c.name)}" style="font-size:.75rem;margin:.1rem">${esc(c.name)} · ${esc(c.customer || "?")} · ${dfr(c.paid_date)} · ${eur(c.gross_cents)}</button>`).join("")}</div>` : ""}</td><td class="n">${eur(u.cost_cents)}</td>
           <td><input data-ai="${u.id}" list="cand${u.id}" placeholder="n° commande" size="9" value="${esc((u.order_name || "").replace("#", ""))}"><datalist id="cand${u.id}">${u.candidates.map(c => `<option value="${esc(c.name.replace("#", ""))}">${esc(c.name)} · ${dfr(c.paid_date)} · ${esc(c.customer || "")} · ${eur(c.gross_cents)}</option>`).join("")}</datalist></td>
           <td><button class="sec" data-as="${u.id}">Rattacher</button> <button class="sec" data-ds="${u.id}">✕</button></td></tr>`).join("")}</table></div>` : ""}
@@ -493,7 +497,7 @@ async function pSet(el) {
     <p><button class="pri" id="tk">Créer un jeton (30 jours)</button></p><div id="tkr"></div>
     ${toks.length ? `<div class="tw"><table><tr><th>Créé</th><th>Expire</th><th>Dernier usage</th><th></th></tr>${toks.map(t => `<tr><td>${dfr(t.created_at.slice(0, 10))}</td><td>${dfr(t.expires_at.slice(0, 10))}</td><td>${t.last_used_at ? dfr(t.last_used_at.slice(0, 10)) : "jamais"}</td><td><button class="sec" data-tr="${t.id}">Révoquer</button></td></tr>`).join("")}</table></div>` : '<p class="mut">Aucun jeton actif.</p>'}</div>`);
   $("#tk").onclick = guard(async () => { const r = await api("/tokens", {method: "POST", json: {label: "Lecture seule"}});
-    $("#tkr").innerHTML = `<div class="alert warn"><b>Copie ce jeton maintenant : il ne sera plus jamais affiché.</b><br><input readonly value="${esc(r.token)}" style="width:100%" onclick="this.select()">
+    $("#tkr").innerHTML = `<div class="alert warning"><b>Copie ce jeton maintenant : il ne sera plus jamais affiché.</b><br><input readonly value="${esc(r.token)}" style="width:100%" onclick="this.select()">
       <p class="mut">Ne le colle pas dans une conversation : donne-le uniquement via le formulaire sécurisé qu'on t'indique. Valable jusqu'au ${dfr(r.expires_at.slice(0, 10))}.</p></div>`; });
   el.querySelectorAll("[data-tr]").forEach(b => b.onclick = guard(async () => { if (!confirm("Révoquer ce jeton ?")) return; await api("/tokens/" + b.dataset.tr, {method: "DELETE"}); pSet(el); }));
   $("#ss").onclick = guard(async () => { const o = {}; el.querySelectorAll("[data-k]").forEach(i => o[i.dataset.k] = i.value);
@@ -644,4 +648,110 @@ async function pTreso(el) {
   $("#bs").onclick = guard(async () => {
     const body = {}; el.querySelectorAll("[data-b]").forEach(i => body[i.dataset.b] = i.value);
     await api("/settings", {method: "PUT", json: body}); toast("Enregistré"); pTreso(el); });
+}
+
+
+// ---------- Menu d'accueil ZenAquatique ----------
+async function pHub(el) {
+  let st = null; try { st = await api("/stock"); } catch {}
+  const sub = !st ? "" : st.reorder_count ? `<span class="tag bad">${st.reorder_count} à recommander</span>` : st.items.length ? "Tout est en ordre" : "Pas encore d'articles";
+  el.innerHTML = `<div class="hub">
+    <a class="hubt" href="#dash"><span>💶</span><b>Comptabilité</b><small>Résultat, trésorerie, URSSAF, rentabilité</small></a>
+    <a class="hubt" href="#stock"><span>📦</span><b>Gestion des stocks</b><small>Suivi, seuils, à recommander</small><small>${sub}</small></a></div>`;
+}
+
+// ---------- Gestion des stocks ----------
+const qn = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? 0 : x; };
+let STOCK_CAT = "", STOCK_Q = "";
+
+async function pStock(el) {
+  const d = await api("/stock");
+  const cats = d.categories;
+  const catOpts = sel => Object.entries(cats).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${esc(v)}</option>`).join("");
+  const q = STOCK_Q.trim().toLowerCase();
+  const shown = d.items.filter(i => (!STOCK_CAT || i.category === STOCK_CAT) && (!q || i.name.toLowerCase().includes(q)));
+  const row = i => `<div class="si" data-id="${i.id}"><div class="sn"><b>${esc(i.name)}</b> ${i.to_reorder ? '<span class="tag bad">à recommander</span>' : ""}</div>
+    <div class="sctl"><span class="sqty"><button class="sec" data-adj="-1" title="Retirer 1">−</button><input data-f="qty" value="${i.qty}" size="4" inputmode="decimal" style="text-align:center"><button class="sec" data-adj="1" title="Ajouter 1">+</button></span>
+      <label class="smin"><input data-f="min_qty" value="${i.min_qty || ""}" placeholder="Seuil" size="3" inputmode="decimal" title="Seuil d'alerte"></label>
+      <button class="pri" data-sv="${i.id}">OK</button><button class="sec" data-more="${i.id}">⋯</button></div>
+    <div class="sd" hidden><div class="row" style="flex-wrap:wrap">
+      <label style="margin:.2rem">Catégorie<br><select data-f="category">${catOpts(i.category)}</select></label>
+      <label style="margin:.2rem">Quantité cible<br><input data-f="target_qty" value="${i.target_qty || ""}" placeholder="0" size="4" inputmode="decimal"></label>
+      <label style="margin:.2rem">Fournisseur<br><input data-f="supplier" value="${esc(i.supplier)}" size="12"></label>
+      <label style="margin:.2rem">Note<br><input data-f="note" value="${esc(i.note)}" size="14"></label>
+      <button class="sec" data-del="${i.id}">Supprimer</button></div>
+      <p class="mut" style="font-size:.8rem;margin:.2rem">${i.unit_cost_cents ? "Coût d'achat connu : " + eur(i.unit_cost_cents) + " l'unité. " : ""}Mis à jour ${i.updated_at ? esc(i.updated_at.replace("T", " ")) : "?"} (${esc(i.source)}).</p></div></div>`;
+  el.innerHTML = `${d.reorder_count ? `<div class="alert warning"><b>${d.reorder_count} article(s) à recommander</b> — <a href="#reorder">voir la liste</a></div>` : ""}
+    <div class="card"><div class="row" style="flex-wrap:wrap">
+      <input id="sq" placeholder="Chercher un article…" value="${esc(STOCK_Q)}" style="flex:1;min-width:9rem">
+      <select id="sc"><option value="">Toutes les catégories</option>${Object.entries(cats).map(([k, v]) => `<option value="${k}" ${k === STOCK_CAT ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div>
+      ${d.items.length ? `<div class="slist">${shown.map(row).join("") || '<p class="mut">Aucun article ne correspond.</p>'}</div>
+      <p class="mut" style="font-size:.85rem">Seuil = quantité en dessous de laquelle l'article passe dans « À recommander » (0 = pas d'alerte). Touche « ⋯ » pour la catégorie, la quantité cible et le fournisseur.</p>`
+        : `<p class="mut">Aucun article pour l'instant. Ajoute-en un ci-dessous, ou branche ton tableur dans <a href="#stockset">Source et réglages</a>.</p>`}</div>
+    <div class="card"><h2>Ajouter un article</h2><div class="row" style="flex-wrap:wrap">
+      <input id="an" placeholder="Nom de l'article" style="flex:1;min-width:10rem"><select id="ac">${catOpts("plantes")}</select>
+      <input id="aq" placeholder="Stock" size="5" inputmode="decimal"><input id="am" placeholder="Seuil" size="5" inputmode="decimal"><button class="pri" id="ab">Ajouter</button></div></div>`;
+  const rerender = () => pStock(el);
+  el.querySelector("#sq").oninput = e => { STOCK_Q = e.target.value; clearTimeout(el._t); el._t = setTimeout(() => { rerender().then(() => { const i = el.querySelector("#sq"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }); }, 250); };
+  el.querySelector("#sc").onchange = e => { STOCK_CAT = e.target.value; rerender(); };
+  const collect = id => {
+    const a = el.querySelector(`.si[data-id="${id}"]`), b = a.querySelector(".sd");
+    const it = d.items.find(x => x.id == id), g = (r, f) => r.querySelector(`[data-f="${f}"]`).value;
+    return {id: +id, name: it.name, unit: it.unit, qty: qn(g(a, "qty")), min_qty: qn(g(a, "min_qty")), target_qty: qn(g(b, "target_qty")),
+            category: g(b, "category"), supplier: g(b, "supplier"), note: g(b, "note")};
+  };
+  el.querySelectorAll("[data-sv]").forEach(b => b.onclick = guard(async () => { await api("/stock", {method: "POST", json: collect(b.dataset.sv)}); toast("Enregistré"); rerender(); }));
+  el.querySelectorAll("[data-adj]").forEach(b => b.onclick = guard(async () => {
+    const id = b.closest(".si").dataset.id, inp = b.closest(".si").querySelector('[data-f="qty"]');
+    inp.value = Math.max(0, qn(inp.value) + +b.dataset.adj); await api("/stock", {method: "POST", json: collect(id)}); rerender();
+  }));
+  el.querySelectorAll("[data-more]").forEach(b => b.onclick = () => { const r = el.querySelector(`.si[data-id="${b.dataset.more}"] .sd`); r.hidden = !r.hidden; });
+  el.querySelectorAll("[data-del]").forEach(b => b.onclick = guard(async () => {
+    if (!confirm("Supprimer cet article du suivi ?")) return; await api("/stock/" + b.dataset.del, {method: "DELETE"}); rerender();
+  }));
+  el.querySelector("#ab").onclick = guard(async () => {
+    await api("/stock", {method: "POST", json: {name: el.querySelector("#an").value, category: el.querySelector("#ac").value, qty: qn(el.querySelector("#aq").value), min_qty: qn(el.querySelector("#am").value)}});
+    toast("Article ajouté"); rerender();
+  });
+}
+
+async function pReorder(el) {
+  const d = await api("/stock");
+  const r = d.reorder;
+  const text = r.map(i => `- ${i.name} : ${i.suggested_qty}${i.supplier ? " (" + i.supplier + ")" : ""}`).join("\n");
+  el.innerHTML = `<div class="card"><h2>À recommander${r.length ? " (" + r.length + ")" : ""}</h2>
+    ${r.length ? `<div class="tw"><table><tr><th>Article</th><th class="n">Stock</th><th class="n">Seuil</th><th class="n">Conseillé</th><th class="n">Coût estimé</th></tr>
+      ${r.map(i => `<tr><td><b>${esc(i.name)}</b>${i.supplier ? `<br><span class="mut">${esc(i.supplier)}</span>` : ""}</td><td class="n ${i.qty <= 0 ? "neg" : ""}">${i.qty}</td><td class="n">${i.min_qty}</td>
+        <td class="n"><b>${i.suggested_qty}</b></td><td class="n">${i.suggested_cost_cents != null ? eur(i.suggested_cost_cents) : "—"}</td></tr>`).join("")}
+      <tr><th colspan="4">Total estimé (articles dont le coût est connu)</th><th class="n">${eur(d.reorder_cost_cents)}</th></tr></table></div>
+      <p><button class="pri" id="cp">Copier la liste</button></p>
+      <p class="mut" style="font-size:.85rem">Quantité conseillée = quantité cible − stock, ou, sans cible, le double du seuil − stock. Les plus urgents sont en haut.</p>`
+      : `<p class="mut">${d.items.some(i => i.min_qty) ? "Rien à recommander : tous tes articles sont au-dessus de leur seuil. ✅" : "Tu n'as réglé aucun seuil. Dans <a href=\"#stock\">Suivi des stocks</a>, mets un seuil minimum à côté des articles à surveiller."}</p>`}</div>`;
+  const cp = el.querySelector("#cp");
+  if (cp) cp.onclick = guard(async () => { await navigator.clipboard.writeText(text); toast("Liste copiée"); });
+}
+
+async function pStockSet(el) {
+  const d = await api("/stock"), c = d.conf;
+  el.innerHTML = `<div class="card"><h2>Source du stock : mon tableur</h2>
+    <p class="mut">Colle ici le lien <b>CSV</b> de ton tableur. L'application le relit toute seule toutes les 6 heures.</p>
+    <label>Lien du tableur (CSV)</label><input id="su" value="${esc(c.url)}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?output=csv" style="width:100%">
+    <div class="row" style="flex-wrap:wrap"><label style="margin:.2rem">Colonne « article » (facultatif)<br><input id="sn" value="${esc(c.col_name)}" placeholder="détecté automatiquement"></label>
+      <label style="margin:.2rem">Colonne « stock » (facultatif)<br><input id="sq2" value="${esc(c.col_qty)}" placeholder="détecté automatiquement"></label></div>
+    <p><button class="pri" id="ss">Enregistrer</button> <button class="sec" id="sy">Synchroniser maintenant</button></p>
+    <p class="mut" style="font-size:.85rem">${c.last_sync ? `Dernière lecture : ${esc(c.last_sync.replace("T", " "))} — ${esc(c.last_msg)}` : "Pas encore de lecture."}</p>
+    <details><summary>Comment obtenir ce lien (Google Sheets)</summary><p class="mut" style="font-size:.9rem">Dans ton tableur : <b>Fichier › Partager › Publier sur le Web</b>, choisis la feuille du stock et le format <b>Valeurs séparées par des virgules (.csv)</b>, puis <b>Publier</b> et copie le lien. Ce lien est public : ne publie qu'une feuille sans nom de client.</p></details></div>
+    <div class="card"><h2>Ou coller le tableau</h2><p class="mut">Copie les lignes de ton tableur (avec la ligne d'en-têtes) et colle-les ici.</p>
+    <textarea id="st" rows="6" style="width:100%" placeholder="Produit;Stock&#10;Egeria densa;12"></textarea>
+    <p><button class="sec" id="si">Importer</button></p></div>
+    <div class="card"><h2>Rappels sur ton téléphone</h2><p class="mut">Pour l'instant, les articles à recommander s'affichent dans l'application (menu, Suivi et « À recommander »). Les notifications sur téléphone seront la prochaine étape.</p></div>`;
+  el.querySelector("#ss").onclick = guard(async () => {
+    await api("/stock/settings", {method: "PUT", json: {url: el.querySelector("#su").value, col_name: el.querySelector("#sn").value, col_qty: el.querySelector("#sq2").value}});
+    toast("Enregistré"); pStockSet(el);
+  });
+  el.querySelector("#sy").onclick = guard(async () => {
+    await api("/stock/settings", {method: "PUT", json: {url: el.querySelector("#su").value, col_name: el.querySelector("#sn").value, col_qty: el.querySelector("#sq2").value}});
+    try { const r = await api("/stock/sync", {method: "POST"}); toast(`${r.created} créés, ${r.updated} mis à jour`); } finally { pStockSet(el); }
+  });
+  el.querySelector("#si").onclick = guard(async () => { const r = await api("/stock/import", {method: "POST", json: {text: el.querySelector("#st").value}}); toast(`${r.created} créés, ${r.updated} mis à jour`); pStockSet(el); });
 }

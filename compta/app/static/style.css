@@ -39,3 +39,12 @@ a.btn{display:inline-block;padding:.5rem .8rem;border:1px solid var(--bd);border
 /* tableau « mois par mois » : toutes les colonnes (dont Net) tiennent sur un téléphone */
 @media (max-width:600px){.cmpw{margin:0 -.6rem}table.cmp{font-size:.64rem}table.cmp th,table.cmp td{padding:.3rem .1rem}table.cmp td:first-child{white-space:nowrap}table.cmp tr.nt td{white-space:normal}
 table.cmp .tag{font-size:.58rem;padding:0 .3rem;margin:.1rem .1rem 0 0}table.cmp th{font-size:.58rem}}
+
+.hub{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin:1rem 0}
+.hubt{display:flex;flex-direction:column;align-items:center;gap:.35rem;text-align:center;padding:1.4rem .8rem;background:#fff;border:1px solid #d5e3e8;border-radius:14px;color:inherit;text-decoration:none;box-shadow:0 1px 3px rgba(0,0,0,.06)}
+.hubt span{font-size:2.4rem}.hubt b{font-size:1.1rem}.hubt small{color:#5b6b73;font-size:.8rem}
+@media (max-width:500px){.hub{grid-template-columns:1fr}}
+.si{padding:.7rem 0;border-bottom:1px solid #e3eef2}.si:last-child{border-bottom:0}.sn{margin-bottom:.4rem}
+.sctl{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}.sqty{display:inline-flex;align-items:center;gap:.3rem}.smin{display:inline-flex;align-items:center;gap:.3rem;margin:0}
+.sd{margin-top:.5rem;background:#f4f9fb;border-radius:8px;padding:.4rem}
+.sctl{gap:.35rem}.sctl input{width:3.6rem;padding:.4rem .3rem}.smin input{width:4.4rem}.sctl .sec,.sctl .pri{padding:.45rem .7rem}

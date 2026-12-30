@@ -758,8 +758,8 @@ async function pStockSet(el) {
 
 
 async function pThresholds(el) {
-  const weeks = +(el.dataset.w || 3);
-  const ratio = +(el.dataset.r || 1.5);
+  const weeks = +(el.dataset.w || 2);
+  const ratio = +(el.dataset.r || 1.25);
   const rows = await api("/stock/suggest?weeks=" + weeks + "&ratio=" + ratio);
   const sold = rows.filter(r => r.sold > 0).sort((a, b) => b.sold - a.sold);
   const none = rows.length - sold.length;

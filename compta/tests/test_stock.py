@@ -84,3 +84,18 @@ def test_import_endpoint_and_sync_without_url(sc):
     assert main.stock_overview(uid=1)["reorder_count"] == 1
     with pytest.raises(Exception):
         main.stock_save(main.StockIn(name="Pince", category="materiel"), uid=1)   # doublon
+
+
+def test_google_sheets_edit_link_becomes_csv_export():
+    edit = "https://docs.google.com/spreadsheets/d/ABC_def-123/edit?gid=987#gid=987"
+    assert stock.normalize_url(edit) == "https://docs.google.com/spreadsheets/d/ABC_def-123/export?format=csv&gid=987"
+    assert stock.normalize_url("https://docs.google.com/spreadsheets/d/ABC_def-123/edit") == "https://docs.google.com/spreadsheets/d/ABC_def-123/export?format=csv"
+    pub = "https://docs.google.com/spreadsheets/d/e/2PACX-xyz/pub?output=csv"
+    assert stock.normalize_url(pub) == pub                                  # déjà un lien CSV publié : inchangé
+    assert stock.normalize_url("https://exemple.org/x.csv") == "https://exemple.org/x.csv"
+
+
+def test_web_page_instead_of_csv_gives_clear_error():
+    with pytest.raises(ValueError) as e:
+        stock.parse_table("<!DOCTYPE html><html lang=\"de-DE\"><head><script>x</script></head></html>")
+    assert "page web" in str(e.value) and "DOCTYPE" not in str(e.value)

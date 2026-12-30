@@ -85,6 +85,9 @@ def parse_table(text: str, col_name: str = "", col_qty: str = "") -> list[dict]:
     text = (text or "").lstrip("\ufeff")
     if not text.strip():
         return []
+    if text.lstrip()[:15].lower().startswith(("<!doctype", "<html")):
+        raise ValueError("Ce lien renvoie une page web, pas un tableau. Dans Google Sheets : Partager › « Tous les utilisateurs disposant du lien » "
+                         "en lecteur (ou Fichier › Partager › Publier sur le Web › CSV), puis colle à nouveau le lien.")
     sample = text[:4000]
     delim = max(";,\t", key=lambda d: sample.count(d))
     rows = [r for r in csv.reader(io.StringIO(text), delimiter=delim) if any(c.strip() for c in r)]
@@ -153,8 +156,19 @@ def _public_host(host: str) -> bool:
     return True
 
 
-def check_url(url: str) -> str:
+def normalize_url(url: str) -> str:
+    """Lien « …/spreadsheets/d/ID/edit?gid=N » de Google Sheets -> lien d'export CSV de cette feuille."""
     u = urlparse((url or "").strip())
+    if u.hostname == "docs.google.com":
+        m = re.match(r"^/spreadsheets/d/([\w-]+)/(?:edit|view|htmlview|copy)?/?$", u.path)
+        if m and m.group(1) != "e":
+            gid = re.search(r"gid=(\d+)", u.query + "&" + u.fragment)
+            return f"https://docs.google.com/spreadsheets/d/{m.group(1)}/export?format=csv" + (f"&gid={gid.group(1)}" if gid else "")
+    return (url or "").strip()
+
+
+def check_url(url: str) -> str:
+    u = urlparse(normalize_url(url))
     if u.scheme != "https" or not u.hostname:
         raise ValueError("Le lien doit commencer par https://")
     if not _public_host(u.hostname):
@@ -164,7 +178,7 @@ def check_url(url: str) -> str:
 
 def fetch_text(url: str) -> str:
     """Télécharge le CSV (au plus 3 redirections, toutes vérifiées, 5 Mo max)."""
-    cur = check_url(url)
+    cur = check_url(url)       # normalise aussi les liens Google Sheets « edit »
     with httpx.Client(timeout=20, follow_redirects=False) as c:
         for _ in range(4):
             r = c.get(cur, headers={"User-Agent": "compta-stock"})
@@ -191,7 +205,7 @@ def get_conf(con) -> dict:
 def save_conf(con, url: str, col_name: str, col_qty: str):
     if url.strip():
         check_url(url)
-    _set(con, "stock_sheet_url", url.strip())
+    _set(con, "stock_sheet_url", normalize_url(url))
     _set(con, "stock_col_name", col_name.strip())
     _set(con, "stock_col_qty", col_qty.strip())
 

@@ -734,13 +734,13 @@ async function pReorder(el) {
 async function pStockSet(el) {
   const d = await api("/stock"), c = d.conf;
   el.innerHTML = `<div class="card"><h2>Source du stock : mon tableur</h2>
-    <p class="mut">Colle ici le lien <b>CSV</b> de ton tableur. L'application le relit toute seule toutes les 6 heures.</p>
-    <label>Lien du tableur (CSV)</label><input id="su" value="${esc(c.url)}" placeholder="https://docs.google.com/spreadsheets/d/e/…/pub?output=csv" style="width:100%">
+    <p class="mut">Colle ici le lien de ton tableur Google Sheets. L'application le relit toute seule toutes les 6 heures.</p>
+    <label>Lien du tableur (CSV)</label><input id="su" value="${esc(c.url)}" placeholder="https://docs.google.com/spreadsheets/d/…/edit?gid=…" style="width:100%">
     <div class="row" style="flex-wrap:wrap"><label style="margin:.2rem">Colonne « article » (facultatif)<br><input id="sn" value="${esc(c.col_name)}" placeholder="détecté automatiquement"></label>
       <label style="margin:.2rem">Colonne « stock » (facultatif)<br><input id="sq2" value="${esc(c.col_qty)}" placeholder="détecté automatiquement"></label></div>
     <p><button class="pri" id="ss">Enregistrer</button> <button class="sec" id="sy">Synchroniser maintenant</button></p>
     <p class="mut" style="font-size:.85rem">${c.last_sync ? `Dernière lecture : ${esc(c.last_sync.replace("T", " "))} — ${esc(c.last_msg)}` : "Pas encore de lecture."}</p>
-    <details><summary>Comment obtenir ce lien (Google Sheets)</summary><p class="mut" style="font-size:.9rem">Dans ton tableur : <b>Fichier › Partager › Publier sur le Web</b>, choisis la feuille du stock et le format <b>Valeurs séparées par des virgules (.csv)</b>, puis <b>Publier</b> et copie le lien. Ce lien est public : ne publie qu'une feuille sans nom de client.</p></details></div>
+    <details><summary>Comment obtenir ce lien (Google Sheets)</summary><p class="mut" style="font-size:.9rem">Dans ton tableur : <b>Partager</b> › Accès général › <b>« Tous les utilisateurs disposant du lien »</b>, rôle <b>Lecteur</b>, puis copie le lien de la barre d'adresse (celui qui finit par <code>edit?gid=…</code>) : l'application le transforme toute seule. Seule la feuille dont le lien porte le « gid » est lue. Ne partage qu'un tableur sans nom de client.</p></details></div>
     <div class="card"><h2>Ou coller le tableau</h2><p class="mut">Copie les lignes de ton tableur (avec la ligne d'en-têtes) et colle-les ici.</p>
     <textarea id="st" rows="6" style="width:100%" placeholder="Produit;Stock&#10;Egeria densa;12"></textarea>
     <p><button class="sec" id="si">Importer</button></p></div>

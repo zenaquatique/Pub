@@ -152,3 +152,27 @@ def test_item_history(sc):
     assert [p["qty"] for p in h["points"]] == [10, 4, 14]
     assert [m["delta"] for m in h["moves"]] == [10, -6]            # le plus récent d'abord
     assert stock.item_history(sc, 99999) is None
+
+
+def test_push_subscribe_send_and_cleanup(sc, tmp_path, monkeypatch):
+    from app import push
+    monkeypatch.setattr(push, "KEY_FILE", tmp_path / "vapid.pem")
+    sc.execute("DELETE FROM push_subscriptions")
+    assert len(push.public_key()) > 80 and (tmp_path / "vapid.pem").exists()            # clé créée à la demande, hors dépôt
+    with pytest.raises(ValueError):
+        push.subscribe(sc, {"endpoint": "http://x", "keys": {"p256dh": "a", "auth": "b"}})
+    push.subscribe(sc, {"endpoint": "https://push.example/abc", "keys": {"p256dh": "a", "auth": "b"}})
+    push.subscribe(sc, {"endpoint": "https://push.example/dead", "keys": {"p256dh": "a", "auth": "b"}})
+    calls = []
+    def fake(subscription_info, data, **kw):
+        calls.append(subscription_info["endpoint"])
+        if subscription_info["endpoint"].endswith("dead"):
+            from pywebpush import WebPushException
+            class R: status_code = 410
+            raise WebPushException("gone", response=R())
+    out = push.send_all(sc, "t", "b", sender=fake)
+    assert out == {"sent": 1, "removed": 1, "failed": 0} and sc.execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0] == 1
+    sc.execute("DELETE FROM stock_items")
+    assert push.reorder_message(sc) is None
+    stock.upsert(sc, [{"name": "Egeria", "qty": 1, "min_qty": 5}], "manuel")
+    assert push.reorder_message(sc)[0] == "1 article(s) à recommander"

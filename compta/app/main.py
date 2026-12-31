@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import version, health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv, stock
+from . import version, health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv, push, stock
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -839,6 +839,36 @@ def stock_item_history(item_id: int, uid: int = Auth):
     if h is None:
         raise HTTPException(404, "Article introuvable")
     return h
+
+
+@app.get("/api/push/key")
+def push_key(uid: int = Auth):
+    return {"key": push.public_key()}
+
+
+@app.post("/api/push/subscribe")
+def push_subscribe(body: dict, uid: int = Auth):
+    try:
+        with db.db() as con:
+            push.subscribe(con, body)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"ok": True}
+
+
+@app.post("/api/push/unsubscribe")
+def push_unsubscribe(body: dict, uid: int = Auth):
+    with db.db() as con:
+        push.unsubscribe(con, str(body.get("endpoint", "")))
+    return {"ok": True}
+
+
+@app.post("/api/push/test")
+def push_test(uid: int = Auth):
+    with db.db() as con:
+        if not con.execute("SELECT 1 FROM push_subscriptions LIMIT 1").fetchone():
+            raise HTTPException(400, "Aucun appareil n'a activé les notifications")
+        return push.send_all(con, "Notification de test", "Si tu lis ceci, les rappels de stock arriveront bien sur ce téléphone.")
 
 
 @app.get("/api/stock/suggest")

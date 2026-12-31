@@ -754,7 +754,9 @@ async function pStockSet(el) {
     <div class="card"><h2>Ou coller le tableau</h2><p class="mut">Copie les lignes de ton tableur (avec la ligne d'en-têtes) et colle-les ici.</p>
     <textarea id="st" rows="6" style="width:100%" placeholder="Produit;Stock&#10;Egeria densa;12"></textarea>
     <p><button class="sec" id="si">Importer</button></p></div>
-    <div class="card"><h2>Rappels sur ton téléphone</h2><p class="mut">Pour l'instant, les articles à recommander s'affichent dans l'application (menu, Suivi et « À recommander »). Les notifications sur téléphone seront la prochaine étape.</p></div>`;
+    <div class="card"><h2>Rappels sur ton téléphone</h2><p class="mut">Chaque jour vers 9 h, une notification te dit combien d'articles sont à recommander (seulement s'il y en a). À activer sur chaque appareil. Sur iPhone, l'application doit d'abord être ajoutée à l'écran d'accueil.</p>
+      <p id="pst" class="mut"></p><p><button class="pri" id="pon">Activer sur cet appareil</button> <button class="sec" id="ptest">Envoyer un test</button> <button class="sec" id="poff">Désactiver ici</button></p></div>`;
+  initPush(el);
   el.querySelector("#ss").onclick = guard(async () => {
     await api("/stock/settings", {method: "PUT", json: {url: el.querySelector("#su").value, col_name: el.querySelector("#sn").value, col_qty: el.querySelector("#sq2").value}});
     toast("Enregistré"); pStockSet(el);
@@ -820,4 +822,22 @@ async function pStockDash(el) {
     <div class="card"><h2>Stock qui dort</h2><p class="mut" style="font-size:.85rem">En stock mais sans aucune vente en 90 jours : ${d.dormant_count} article(s)${d.dormant_value_cents ? ", ≈ " + eur(d.dormant_value_cents) + " immobilisés" : ""}. Attention aux plantes et crevettes, qui ne se gardent pas.</p>
       ${d.dormant.length ? `<div class="tw"><table><tr><th>Article</th><th class="n">Stock</th><th class="n">Valeur</th></tr>${d.dormant.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${x.qty}</td><td class="n">${x.value_cents ? eur(x.value_cents) : "—"}</td></tr>`).join("")}</table></div>` : ""}</div>
     <div class="card"><h2>Derniers mouvements</h2>${d.moves.length ? `<div class="tw"><table><tr><th>Jour</th><th>Article</th><th class="n">Avant → après</th></tr>${d.moves.map(m => `<tr><td>${dt(m.day)}</td><td>${esc(m.name)}</td><td class="n ${m.delta < 0 ? "neg" : "pos"}">${m.from} → ${m.to} (${m.delta > 0 ? "+" : ""}${m.delta})</td></tr>`).join("")}</table></div>` : '<p class="mut" style="font-size:.85rem">Aucun mouvement enregistré pour l\'instant : ils apparaîtront dès que le stock changera entre deux mises à jour.</p>'}</div>`;
+}
+
+
+function b64u(s) { const p = "=".repeat((4 - s.length % 4) % 4), r = atob((s + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(r, c => c.charCodeAt(0)); }
+async function initPush(el) {
+  const st = el.querySelector("#pst"), on = el.querySelector("#pon"), off = el.querySelector("#poff"), test = el.querySelector("#ptest");
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) { st.textContent = "Ce navigateur ne gère pas les notifications (sur iPhone : ajoute d'abord l'application à l'écran d'accueil)."; on.hidden = off.hidden = test.hidden = true; return; }
+  const reg = await navigator.serviceWorker.ready, cur = await reg.pushManager.getSubscription();
+  st.textContent = cur ? "✅ Notifications activées sur cet appareil." : Notification.permission === "denied" ? "Notifications bloquées dans les réglages du navigateur pour ce site." : "Pas encore activées sur cet appareil.";
+  on.hidden = !!cur; off.hidden = !cur; test.hidden = !cur;
+  on.onclick = guard(async () => {
+    if (await Notification.requestPermission() !== "granted") { toast("Autorisation refusée"); return; }
+    const {key} = await api("/push/key");
+    const sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(key)});
+    await api("/push/subscribe", {method: "POST", json: sub.toJSON()}); toast("Notifications activées"); initPush(el);
+  });
+  off.onclick = guard(async () => { const s = await reg.pushManager.getSubscription(); if (s) { await api("/push/unsubscribe", {method: "POST", json: {endpoint: s.endpoint}}); await s.unsubscribe(); } toast("Désactivées"); initPush(el); });
+  test.onclick = guard(async () => { const r = await api("/push/test", {method: "POST"}); toast(r.sent ? "Test envoyé" : "Envoi impossible (" + r.failed + " échec)"); });
 }

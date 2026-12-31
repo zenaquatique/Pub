@@ -637,16 +637,6 @@ async function pTreso(el) {
       <p class="mut" style="font-size:.85rem">Elle disparaît toute seule de cette liste quand le prélèvement de même montant apparaît dans ta banque. Les PDF de commande déposés dans Justificatifs et pas encore prélevés y figurent aussi.</p></div>`;
   $("#tm2").onchange = () => { el.dataset.m = $("#tm2").value || cur; pTreso(el); };
   el.querySelectorAll("tr.env").forEach(tr => tr.onclick = () => el.querySelectorAll(`tr.sub[data-p="${tr.dataset.k}"]`).forEach(r => r.hidden = !r.hidden));
-  el.querySelectorAll("[data-hist]").forEach(b => b.onclick = guard(async () => {
-    const box = el.querySelector(`.hist[data-for="${b.dataset.hist}"]`);
-    if (box.innerHTML) { box.innerHTML = ""; return; }
-    const h = await api(`/stock/${b.dataset.hist}/history`), dt = x => x.slice(8) + "/" + x.slice(5, 7);
-    box.innerHTML = `<h3 style="font-size:.95rem;margin:.5rem 0 .2rem">Évolution de « ${esc(h.name)} »</h3>
-      ${h.points.length < 2 ? '<p class="mut" style="font-size:.85rem">Pas encore assez d\'historique (une photo par jour minimum) : la courbe se dessinera dès que ce stock aura été relevé deux jours différents.</p>' : ""}
-      ${lineSvg(h.points.map(p => ({day: p.day, v: p.qty})), "#0b6e8a", v => Math.round(v * 10) / 10)}
-      <p class="mut" style="font-size:.85rem">Stock ${h.qty}${h.min_qty ? " · seuil " + h.min_qty : ""} · ${h.sold_90} vendu(s) sur 90 jours.</p>
-      ${h.moves.length ? `<div class="tw"><table><tr><th>Jour</th><th class="n">Avant → après</th></tr>${h.moves.map(m => `<tr><td>${dt(m.day)}</td><td class="n ${m.delta < 0 ? "neg" : "pos"}">${m.from} → ${m.to} (${m.delta > 0 ? "+" : ""}${m.delta})</td></tr>`).join("")}</table></div>` : ""}`;
-  }));
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = guard(async () => { await api("/planned/" + b.dataset.del, {method: "DELETE"}); pTreso(el); }));
   $("#pb").onclick = guard(async () => {
     const euros = parseFloat($("#pa").value.replace(",", "."));
@@ -716,6 +706,16 @@ async function pStock(el) {
     inp.value = Math.max(0, qn(inp.value) + +b.dataset.adj); await api("/stock", {method: "POST", json: collect(id)}); rerender();
   }));
   el.querySelectorAll("[data-more]").forEach(b => b.onclick = () => { const r = el.querySelector(`.si[data-id="${b.dataset.more}"] .sd`); r.hidden = !r.hidden; });
+  el.querySelectorAll("[data-hist]").forEach(b => b.onclick = guard(async () => {
+    const box = el.querySelector(`.hist[data-for="${b.dataset.hist}"]`);
+    if (box.innerHTML) { box.innerHTML = ""; return; }
+    const h = await api(`/stock/${b.dataset.hist}/history`), dt = x => x.slice(8) + "/" + x.slice(5, 7);
+    box.innerHTML = `<h3 style="font-size:.95rem;margin:.5rem 0 .2rem">Évolution de « ${esc(h.name)} »</h3>
+      ${h.points.length < 2 ? '<p class="mut" style="font-size:.85rem">Pas encore assez d\'historique (une photo par jour minimum) : la courbe se dessinera dès que ce stock aura été relevé deux jours différents.</p>' : ""}
+      ${lineSvg(h.points.map(p => ({day: p.day, v: p.qty})), "#0b6e8a", v => Math.round(v * 10) / 10)}
+      <p class="mut" style="font-size:.85rem">Stock ${h.qty}${h.min_qty ? " · seuil " + h.min_qty : ""} · ${h.sold_90} vendu(s) sur 90 jours.</p>
+      ${h.moves.length ? `<div class="tw"><table><tr><th>Jour</th><th class="n">Avant → après</th></tr>${h.moves.map(m => `<tr><td>${dt(m.day)}</td><td class="n ${m.delta < 0 ? "neg" : "pos"}">${m.from} → ${m.to} (${m.delta > 0 ? "+" : ""}${m.delta})</td></tr>`).join("")}</table></div>` : ""}`;
+  }));
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = guard(async () => {
     if (!confirm("Supprimer cet article du suivi ?")) return; await api("/stock/" + b.dataset.del, {method: "DELETE"}); rerender();
   }));

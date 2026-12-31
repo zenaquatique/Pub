@@ -369,7 +369,7 @@ def dashboard(con, days: int = 90, today: date | None = None) -> dict:
         q = sold.get(i["id"], 0)
         if q > 0:
             daily = q / days
-            cover.append({"id": i["id"], "name": i["name"], "qty": i["qty"], "sold": _fmt(q), "days": round(i["qty"] / daily) if daily else None})
+            cover.append({"id": i["id"], "name": i["name"], "qty": max(i["qty"], 0), "sold": _fmt(q), "days": round(max(i["qty"], 0) / daily) if daily else None})
         elif i["qty"] > 0:
             dormant.append({"id": i["id"], "name": i["name"], "qty": i["qty"], "category": i["category"], "value_cents": round(value(i))})
     cover.sort(key=lambda x: (x["days"], x["name"].lower()))

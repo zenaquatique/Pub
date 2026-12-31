@@ -754,7 +754,7 @@ async function pStockSet(el) {
     <div class="card"><h2>Ou coller le tableau</h2><p class="mut">Copie les lignes de ton tableur (avec la ligne d'en-têtes) et colle-les ici.</p>
     <textarea id="st" rows="6" style="width:100%" placeholder="Produit;Stock&#10;Egeria densa;12"></textarea>
     <p><button class="sec" id="si">Importer</button></p></div>
-    <div class="card"><h2>Rappels sur ton téléphone</h2><p class="mut">Chaque jour vers 9 h, une notification te dit combien d'articles sont à recommander (seulement s'il y en a). À activer sur chaque appareil. Sur iPhone, l'application doit d'abord être ajoutée à l'écran d'accueil.</p>
+    <div class="card"><h2>Rappels sur ton téléphone</h2><p class="mut">Deux types de notifications : une <b>dès qu'un article passe sous son seuil</b> (une seule fois par passage), et un <b>récapitulatif chaque samedi vers 9 h</b> de tout ce qu'il y a à recommander. À activer sur chaque appareil. Sur iPhone, l'application doit d'abord être ajoutée à l'écran d'accueil.</p>
       <p id="pst" class="mut"></p><p><button class="pri" id="pon">Activer sur cet appareil</button> <button class="sec" id="ptest">Envoyer un test</button> <button class="sec" id="poff">Désactiver ici</button></p></div>`;
   initPush(el);
   el.querySelector("#ss").onclick = guard(async () => {

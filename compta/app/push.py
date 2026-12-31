@@ -73,25 +73,59 @@ def _save_and_path() -> str:
     return str(KEY_FILE)
 
 
-def reorder_message(con) -> tuple[str, str] | None:
+def check_crossings(con, sender=None) -> dict | None:
+    """Notifie les articles qui viennent de passer sous leur seuil (une seule fois par passage ; ré-armé quand le stock remonte)."""
     ov = stock.overview(con)
-    n = ov["reorder_count"]
-    if not n:
+    below = {i["id"]: i for i in ov["reorder"]}
+    alerted = {r["item_id"] for r in con.execute("SELECT item_id FROM stock_alerts")}
+    for gone in alerted - set(below):
+        con.execute("DELETE FROM stock_alerts WHERE item_id=?", (gone,))
+    fresh = [below[k] for k in below if k not in alerted]
+    if not fresh:
         return None
-    names = [i["name"] for i in ov["reorder"][:3]]
-    more = f" et {n - 3} autre(s)" if n > 3 else ""
-    return (f"{n} article(s) à recommander", ", ".join(names) + more)
+    now = datetime.now().isoformat(timespec="seconds")
+    for i in fresh:
+        con.execute("INSERT OR REPLACE INTO stock_alerts(item_id,alerted_at) VALUES(?,?)", (i["id"], now))
+    if not con.execute("SELECT 1 FROM push_subscriptions LIMIT 1").fetchone():
+        return None
+    fresh.sort(key=lambda i: (i["urgency"], i["name"].lower()))
+    if len(fresh) == 1:
+        i = fresh[0]
+        title, body = f"Sous le seuil : {i['name']}", f"Stock {i['qty']} (seuil {i['min_qty']}) · conseillé : {i['suggested_qty']}"
+    else:
+        title = f"{len(fresh)} articles sous leur seuil"
+        body = ", ".join(f"{i['name']} ({i['qty']})" for i in fresh[:4]) + (f" et {len(fresh) - 4} autre(s)" if len(fresh) > 4 else "")
+    return send_all(con, title, body, sender=sender)
 
 
-def daily_job():
+def weekly_message(con) -> tuple[str, str] | None:
+    ov = stock.overview(con)
+    r = ov["reorder"]
+    if not r:
+        return None
+    lines = [f"{i['name']} : {i['suggested_qty']}" for i in r[:8]] + ([f"… et {len(r) - 8} autre(s)"] if len(r) > 8 else [])
+    cost = f" · ≈ {ov['reorder_cost_cents'] / 100:.0f} €".replace(".", ",") if ov["reorder_cost_cents"] else ""
+    return (f"À recommander cette semaine : {len(r)} article(s){cost}", "\n".join(lines))
+
+
+def check_job():
+    from . import db
+    try:
+        with db.db() as con:
+            stock.snapshot(con)
+            check_crossings(con)
+    except Exception as e:
+        log.warning("Contrôle des seuils impossible : %s", e)
+
+
+def weekly_job():
     from . import db
     try:
         with db.db() as con:
             if not con.execute("SELECT 1 FROM push_subscriptions LIMIT 1").fetchone():
                 return
-            stock.snapshot(con)
-            msg = reorder_message(con)
+            msg = weekly_message(con)
             if msg:
-                log.info("Rappel stock : %s", send_all(con, *msg))
+                log.info("Récap hebdo stock : %s", send_all(con, *msg))
     except Exception as e:
-        log.warning("Rappel stock impossible : %s", e)
+        log.warning("Récap hebdo impossible : %s", e)

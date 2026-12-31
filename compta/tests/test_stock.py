@@ -173,6 +173,18 @@ def test_push_subscribe_send_and_cleanup(sc, tmp_path, monkeypatch):
     out = push.send_all(sc, "t", "b", sender=fake)
     assert out == {"sent": 1, "removed": 1, "failed": 0} and sc.execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0] == 1
     sc.execute("DELETE FROM stock_items")
-    assert push.reorder_message(sc) is None
-    stock.upsert(sc, [{"name": "Egeria", "qty": 1, "min_qty": 5}], "manuel")
-    assert push.reorder_message(sc)[0] == "1 article(s) à recommander"
+    assert push.weekly_message(sc) is None
+    sent = []
+    fake2 = lambda subscription_info, data, **kw: sent.append(data)
+    sc.execute("DELETE FROM stock_alerts")
+    push.subscribe(sc, {"endpoint": "https://push.example/abc", "keys": {"p256dh": "a", "auth": "b"}})
+    stock.upsert(sc, [{"name": "Egeria", "qty": 9, "min_qty": 5}], "manuel")
+    assert push.check_crossings(sc, sender=fake2) is None                                   # au-dessus du seuil : rien
+    stock.upsert(sc, [{"name": "Egeria", "qty": 2}], "manuel")
+    assert push.check_crossings(sc, sender=fake2)["sent"] == 1 and "Sous le seuil : Egeria" in sent[0]
+    assert push.check_crossings(sc, sender=fake2) is None                                   # déjà prévenu : pas de répétition
+    stock.upsert(sc, [{"name": "Egeria", "qty": 20}], "manuel")
+    assert push.check_crossings(sc, sender=fake2) is None                                   # remonté : ré-armé
+    stock.upsert(sc, [{"name": "Egeria", "qty": 1}], "manuel")
+    assert push.check_crossings(sc, sender=fake2)["sent"] == 1 and len(sent) == 2           # nouveau passage : nouvelle notification
+    assert push.weekly_message(sc)[0].startswith("À recommander cette semaine : 1 article")

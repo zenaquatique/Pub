@@ -35,7 +35,7 @@ def start() -> BackgroundScheduler:
     sch = BackgroundScheduler(timezone=config.TZ)
     sch.add_job(sync_job, "cron", hour=3, minute=30, id="sync", misfire_grace_time=3600)
     sch.add_job(stock.sync_job, "cron", hour="*/6", minute=10, id="stock", misfire_grace_time=3600)   # tableur de stock : toutes les 6 h
-    sch.add_job(push.daily_job, "cron", hour=9, minute=7, id="push", misfire_grace_time=3600)   # rappel quotidien « à recommander »
+    sch.add_job(push.weekly_job, "cron", day_of_week="sat", hour=9, minute=7, id="push_weekly", misfire_grace_time=6 * 3600)   # récap du samedi
     # Le 1er à 06:00 : après la synchro de 03:30, bilan du mois précédent.
     sch.add_job(monthly_job, "cron", day=1, hour=6, minute=0, id="monthly", misfire_grace_time=6 * 3600)
     sch.start()

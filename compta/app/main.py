@@ -791,6 +791,7 @@ def stock_save(body: StockIn, uid: int = Auth):
             con.execute("INSERT INTO stock_items(key,name,category,qty,min_qty,target_qty,unit,supplier,note,updated_at,source) VALUES(?,?,?,?,?,?,?,?,?,?,'manuel')",
                         (key, name, body.category, body.qty, body.min_qty, body.target_qty, body.unit.strip(), body.supplier.strip(), body.note.strip(), now))
         stock.snapshot(con)
+    push.check_job()
     return {"ok": True}
 
 
@@ -816,9 +817,11 @@ def stock_settings(body: StockConf, uid: int = Auth):
 def stock_sync(uid: int = Auth):
     with db.db() as con:
         try:
-            return stock.sync(con)
+            res = stock.sync(con)
         except Exception as e:  # lien injoignable, colonnes absentes…
             raise HTTPException(400, str(e))
+    push.check_job()
+    return res
 
 
 class ThresholdsIn(BaseModel):
@@ -880,16 +883,20 @@ def stock_suggest(weeks: float = 3, ratio: float = 1.5, uid: int = Auth):
 @app.post("/api/stock/apply")
 def stock_apply(body: ThresholdsIn, uid: int = Auth):
     with db.db() as con:
-        return {"updated": stock.apply_thresholds(con, body.items)}
+        n = stock.apply_thresholds(con, body.items)
+    push.check_job()
+    return {"updated": n}
 
 
 @app.post("/api/stock/import")
 def stock_import(body: StockText, uid: int = Auth):
     with db.db() as con:
         try:
-            return stock.import_text(con, body.text)
+            res = stock.import_text(con, body.text)
         except ValueError as e:
             raise HTTPException(400, str(e))
+    push.check_job()
+    return res
 
 
 # ---------- Réglages ----------

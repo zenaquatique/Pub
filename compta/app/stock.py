@@ -280,6 +280,8 @@ def sync_job():
                 sync(con)
     except Exception:  # un tableur injoignable ne doit jamais faire tomber le planificateur
         pass
+    from . import push
+    push.check_job()          # notifie les articles passés sous leur seuil
 
 
 # ---------- Seuils proposés d'après les ventes ----------

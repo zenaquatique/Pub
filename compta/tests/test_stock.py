@@ -171,7 +171,7 @@ def test_push_subscribe_send_and_cleanup(sc, tmp_path, monkeypatch):
             class R: status_code = 410
             raise WebPushException("gone", response=R())
     out = push.send_all(sc, "t", "b", sender=fake)
-    assert out == {"sent": 1, "removed": 1, "failed": 0} and sc.execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0] == 1
+    assert (out["sent"], out["removed"], out["failed"]) == (1, 1, 0) and sc.execute("SELECT COUNT(*) FROM push_subscriptions").fetchone()[0] == 1
     sc.execute("DELETE FROM stock_items")
     assert push.weekly_message(sc) is None
     sent = []

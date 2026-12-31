@@ -14,7 +14,8 @@ from . import config, stock
 
 log = logging.getLogger("compta.push")
 KEY_FILE = config.DATA_DIR / "vapid_private.pem"
-CONTACT = "mailto:" + (config.env("VAPID_CONTACT") or "contact@localhost.invalid")
+_dom = config.env("DOMAIN")
+CONTACT = ("mailto:" + config.env("VAPID_CONTACT")) if config.env("VAPID_CONTACT") else ("https://" + _dom if _dom else "https://compta.zen-aquatique.fr")
 
 
 def _vapid() -> Vapid01:
@@ -52,6 +53,7 @@ def send_all(con, title: str, body: str, url: str = "/#reorder", sender=None) ->
     sender = sender or webpush
     payload = json.dumps({"title": title, "body": body, "url": url})
     sent = gone = failed = 0
+    errors: list[str] = []
     for r in con.execute("SELECT * FROM push_subscriptions").fetchall():
         try:
             sender(subscription_info={"endpoint": r["endpoint"], "keys": {"p256dh": r["p256dh"], "auth": r["auth"]}}, data=payload,
@@ -62,10 +64,12 @@ def send_all(con, title: str, body: str, url: str = "/#reorder", sender=None) ->
             if code in (404, 410):
                 unsubscribe(con, r["endpoint"]); gone += 1
             else:
-                failed += 1; log.warning("Push refusé (%s)", code)
+                failed += 1
+                body = (getattr(getattr(e, "response", None), "text", "") or "")[:120]
+                errors.append(f"{urlparse(r['endpoint']).hostname} a refusé (code {code}) {body}".strip()); log.warning("Push refusé (%s) %s", code, body)
         except Exception as e:
-            failed += 1; log.warning("Push impossible : %s", type(e).__name__)
-    return {"sent": sent, "removed": gone, "failed": failed}
+            failed += 1; errors.append(f"{type(e).__name__}: {str(e)[:120]}"); log.warning("Push impossible : %s", type(e).__name__)
+    return {"sent": sent, "removed": gone, "failed": failed, "errors": errors[:3]}
 
 
 def _save_and_path() -> str:

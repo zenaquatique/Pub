@@ -839,5 +839,5 @@ async function initPush(el) {
     await api("/push/subscribe", {method: "POST", json: sub.toJSON()}); toast("Notifications activées"); initPush(el);
   });
   off.onclick = guard(async () => { const s = await reg.pushManager.getSubscription(); if (s) { await api("/push/unsubscribe", {method: "POST", json: {endpoint: s.endpoint}}); await s.unsubscribe(); } toast("Désactivées"); initPush(el); });
-  test.onclick = guard(async () => { const r = await api("/push/test", {method: "POST"}); toast(r.sent ? "Test envoyé" : "Envoi impossible (" + r.failed + " échec)"); });
+  test.onclick = guard(async () => { const r = await api("/push/test", {method: "POST"}); toast(r.sent ? "Test envoyé" : "Envoi impossible : " + ((r.errors || [])[0] || (r.removed ? "cet appareil n'était plus valide, réactive-le" : "raison inconnue"))); });
 }

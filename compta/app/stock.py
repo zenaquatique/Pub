@@ -256,6 +256,7 @@ def overview(con) -> dict:
         it = dict(r)
         p = cat.match(it["name"])
         it["unit_cost_cents"] = round(products.unit_cost_cents(p)) if p and products.unit_cost_cents(p) else None
+        it["product_id"] = p["id"] if p else None
         it["to_reorder"] = bool(it["min_qty"] and it["qty"] <= it["min_qty"])
         if it["to_reorder"]:
             need = it["target_qty"] - it["qty"] if it["target_qty"] else it["min_qty"] * 2 - it["qty"]
@@ -392,7 +393,7 @@ def dashboard(con, days: int = 90, today: date | None = None) -> dict:
     moves.sort(key=lambda m: (m["day"], m["name"]), reverse=True)
     return {"items_count": len(items), "units": _fmt(sum(max(i["qty"], 0) for i in items)), "value_cents": sum(round(value(i)) for i in items),
             "unpriced": sum(1 for i in items if i["qty"] > 0 and not i["unit_cost_cents"]),
-            "unpriced_items": sorted(({"id": i["id"], "name": i["name"], "qty": i["qty"], "category": i["category"]} for i in items if i["qty"] > 0 and not i["unit_cost_cents"]), key=lambda x: (-x["qty"], x["name"].lower()))[:40],
+            "unpriced_items": sorted(({"id": i["id"], "name": i["name"], "qty": i["qty"], "category": i["category"], "product_id": i["product_id"]} for i in items if i["qty"] > 0 and not i["unit_cost_cents"]), key=lambda x: (-x["qty"], x["name"].lower()))[:60],
             "out_of_stock": sum(1 for i in items if i["qty"] <= 0 and sold.get(i["id"])), "reorder_count": ov["reorder_count"],
             "reorder_cost_cents": ov["reorder_cost_cents"], "categories": list(by_cat.values()), "cover": cover[:15], "dormant": dormant[:15],
             "dormant_count": len(dormant), "dormant_value_cents": sum(d["value_cents"] for d in dormant), "series": series, "moves": moves[:30]}

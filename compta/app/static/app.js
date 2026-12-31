@@ -216,7 +216,8 @@ function bindOrderToggles(root) {
 // ---------- Réglages › Coûts des produits (coût d'achat de chaque produit : sert à calculer la marge de chaque commande) ----------
 async function pCouts(el) {
   if (!el.dataset.m) el.dataset.m = MONTH;
-  const [prods, r] = await Promise.all([api("/products"), api("/profit?month=" + el.dataset.m)]);
+  const [prods, r, sd] = await Promise.all([api("/products"), api("/profit?month=" + el.dataset.m), api("/stock/dashboard").catch(() => ({unpriced_items: [], unpriced: 0}))]);
+  prods.sort((a, b) => ((a.unit_cost_calc_cents || a.unit_cost_cents) ? 1 : 0) - ((b.unit_cost_calc_cents || b.unit_cost_cents) ? 1 : 0));   // produits sans coût en premier
   const num = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
 
   const opts = sel => `<option value="">— choisir le produit du catalogue —</option>` + prods.map(p => `<option value="${p.id}" ${p.id === sel ? "selected" : ""}>${esc(p.name)}</option>`).join("");
@@ -227,11 +228,14 @@ async function pCouts(el) {
         <td><select data-ls="${esc(u.title)}">${opts(u.sug)}</select> <button class="sec" data-lb="${esc(u.title)}">Lier</button><br>
         <span class="mut">ou nouveau produit :</span> <input data-uc="${esc(u.title)}" placeholder="Coût unité €" size="8" inputmode="decimal"> <button class="sec" data-ua="${esc(u.title)}">Créer</button></td></tr>`).join("");
   el.innerHTML = `<div class="card"><div class="row"><input type="month" id="rm" value="${r.month}" style="max-width:11rem"><span class="mut">Les articles non reconnus dépendent du mois choisi.</span></div></div>
+    ${sd.unpriced_items.length ? `<div class="card" style="border:2px solid #d97706"><h2>⚠️ Stock sans coût d'achat (${sd.unpriced})</h2><p class="mut">Ces articles sont en stock mais n'ont pas de coût : ils comptent pour 0 € dans la valeur du stock. Saisis le coût d'une unité et enregistre.</p>
+      <div class="tw"><table><tr><th>Article</th><th class="n">Stock</th><th>Coût unité €</th></tr>${sd.unpriced_items.map(x => `<tr><td>${esc(x.name)}</td><td class="n">${x.qty}</td>
+        <td><input data-sc="${x.id}" size="6" placeholder="0,00" inputmode="decimal"> <button class="sec" data-sk="${x.id}" data-pid="${x.product_id || ""}" data-nm="${esc(x.name)}">OK</button></td></tr>`).join("")}</table></div></div>` : ""}
     ${unk ? `<div class="card"><h2>Articles non reconnus</h2><p class="mut">Ces noms Shopify ne correspondent à aucun produit de ton catalogue, ou n'ont pas de coût : ils sont comptés à 0 € dans le calcul, mais restent signalés. Pour une plante ou une crevette que tu élèves toi-même, saisis <b>0</b> : c'est accepté comme un vrai coût. Lie-les au bon produit (le nom Shopify devient un alias) ou crée un produit.</p><div class="tw"><table><tr><th>Article Shopify</th><th class="n">Qté</th><th>Action</th></tr>${unk}</table></div></div>` : ""}
     <div class="alert info">Le coût de chaque produit sert à calculer la marge brute dans Rentabilité.</div>
-    <div class="card"><h2>Coûts des produits (${prods.length})</h2>
+    <div class="card"><h2>Coûts des produits (${prods.length})</h2>${prods.some(p => !(p.unit_cost_calc_cents || p.unit_cost_cents)) ? '<p class="mut" style="font-size:.85rem">Les produits <b>sans coût</b> sont en haut, sur fond orangé.</p>' : ""}
       <div class="tw"><table><tr><th>Produit</th><th class="n">Unités / pot</th><th class="n">Coût du pot €</th><th class="n">Coût unité €</th><th class="n">Prix vente €</th><th></th></tr>
-      ${prods.map(p => `<tr data-p="${p.id}"><td><input data-f="name" value="${esc(p.name)}" size="22"><br><input data-f="aliases" value="${esc(p.aliases)}" size="22" placeholder="autres noms Shopify, séparés par des virgules" class="mut"></td>
+      ${prods.map(p => `<tr data-p="${p.id}" ${(p.unit_cost_calc_cents || p.unit_cost_cents) ? "" : 'style="background:#fff4e0"'}><td><input data-f="name" value="${esc(p.name)}" size="22"><br><input data-f="aliases" value="${esc(p.aliases)}" size="22" placeholder="autres noms Shopify, séparés par des virgules" class="mut"></td>
         <td class="n"><input data-f="units" value="${p.units_per_pot}" size="3" inputmode="numeric"></td>
         <td class="n"><input data-f="pot" value="${p.pot_cost_cents != null ? p.pot_cost_cents / 100 : ""}" size="5" inputmode="decimal"></td>
         <td class="n"><input data-f="unit" value="${p.pot_cost_cents != null ? "" : p.unit_cost_cents / 100}" placeholder="${p.pot_cost_cents != null ? (p.unit_cost_calc_cents / 100).toFixed(2) : ""}" size="5" inputmode="decimal"></td>
@@ -241,6 +245,12 @@ async function pCouts(el) {
         <input id="nu" placeholder="Unités / pot" size="6" value="1" inputmode="numeric"><input id="npc" placeholder="Coût du pot €" size="8" inputmode="decimal">
         <input id="nuc" placeholder="ou coût unité €" size="8" inputmode="decimal"><input id="npp" placeholder="Prix vente €" size="8" inputmode="decimal"><button class="pri" id="nb">Ajouter</button></div>
       <p class="mut" style="font-size:.85rem">Si tu renseignes un coût de pot, le coût d'une unité est calculé (coût du pot ÷ unités par pot). Sinon saisis directement le coût d'une unité.</p></div>`;
+  el.querySelectorAll("[data-sk]").forEach(b => b.onclick = guard(async () => {
+    const v = num(el.querySelector(`[data-sc="${b.dataset.sk}"]`).value);
+    if (v == null || v < 0) return toast("Saisis un coût");
+    if (b.dataset.pid) await api(`/products/${b.dataset.pid}/cost`, {method: "POST", json: {unit_cost: v}});
+    else await api("/products", {method: "POST", json: {name: b.dataset.nm, units_per_pot: 1, unit_cost: v}});
+    toast("Coût enregistré"); pCouts(el); }));
   el.querySelectorAll("[data-sp]").forEach(b => b.onclick = guard(async () => {
     const tr = b.closest("tr"), f = k => tr.querySelector(`[data-f="${k}"]`).value;
     await api("/products", {method: "POST", json: {name: f("name"), aliases: f("aliases"), units_per_pot: parseInt(f("units")) || 1,

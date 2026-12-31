@@ -145,9 +145,11 @@ class Catalog:
                 and any(len(w) >= 4 for w in kt)]
         if hits:
             return max(hits, key=lambda h: h[0])[1]
-        best, score = None, 0.0               # 4) fautes de frappe
+        best, score = None, 0.0               # 4) fautes de frappe (jamais si les nombres diffèrent : 100W ≠ 125W, 45L ≠ 375L)
         for c in cands:
             for k, p in self.items:
+                if re.findall(r"\d+", c) != re.findall(r"\d+", k):
+                    continue
                 r = difflib.SequenceMatcher(None, c, k).ratio()
                 if r > score:
                     best, score = p, r

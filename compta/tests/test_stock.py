@@ -204,3 +204,12 @@ def test_deleted_item_is_not_recreated_and_negative_stock_does_not_skew(sc):
     sc.commit()
     main.stock_unignore("formation standard", uid=1)
     assert stock.upsert(sc, [{"name": "Formation standard", "qty": 1}], "tableur")["created"] == 1
+
+
+def test_sized_variants_are_not_confused_by_typo_matching(sc):
+    from app import products
+    sc.execute("DELETE FROM products WHERE name LIKE 'Chauffage EHEIM%'")
+    sc.execute("INSERT INTO products(name,aliases,units_per_pot,pot_cost_cents,unit_cost_cents,price_cents) VALUES('Chauffage EHEIM 100W','',1,NULL,1500,NULL)")
+    cat = products.Catalog(sc)
+    assert cat.match("Chauffage EHEIM 100W")["name"] == "Chauffage EHEIM 100W"
+    assert cat.match("Chauffage EHEIM 125W") is None                 # autre puissance : pas le coût du 100W

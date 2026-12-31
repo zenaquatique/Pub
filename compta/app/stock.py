@@ -360,8 +360,8 @@ def dashboard(con, days: int = 90, today: date | None = None) -> dict:
     value = lambda i: (max(i["qty"], 0) * i["unit_cost_cents"]) if i["unit_cost_cents"] else 0
     by_cat = {}
     for i in items:
-        c = by_cat.setdefault(i["category"], {"label": CATEGORIES[i["category"]], "count": 0, "units": 0, "value_cents": 0, "out": 0})
-        c["count"] += 1; c["units"] += max(i["qty"], 0); c["value_cents"] += round(value(i)); c["out"] += 1 if i["qty"] <= 0 and sold.get(i["id"]) else 0
+        c = by_cat.setdefault(i["category"], {"label": CATEGORIES[i["category"]], "count": 0, "units": 0, "value_cents": 0, "out": 0, "unpriced": 0})
+        c["count"] += 1; c["units"] += max(i["qty"], 0); c["value_cents"] += round(value(i)); c["unpriced"] += 1 if i["qty"] > 0 and not i["unit_cost_cents"] else 0; c["out"] += 1 if i["qty"] <= 0 and sold.get(i["id"]) else 0
     # couverture : combien de jours tient le stock au rythme des ventes récentes
     cover, dormant = [], []
     for i in items:
@@ -392,6 +392,7 @@ def dashboard(con, days: int = 90, today: date | None = None) -> dict:
     moves.sort(key=lambda m: (m["day"], m["name"]), reverse=True)
     return {"items_count": len(items), "units": _fmt(sum(max(i["qty"], 0) for i in items)), "value_cents": sum(round(value(i)) for i in items),
             "unpriced": sum(1 for i in items if i["qty"] > 0 and not i["unit_cost_cents"]),
+            "unpriced_items": sorted(({"id": i["id"], "name": i["name"], "qty": i["qty"], "category": i["category"]} for i in items if i["qty"] > 0 and not i["unit_cost_cents"]), key=lambda x: (-x["qty"], x["name"].lower()))[:40],
             "out_of_stock": sum(1 for i in items if i["qty"] <= 0 and sold.get(i["id"])), "reorder_count": ov["reorder_count"],
             "reorder_cost_cents": ov["reorder_cost_cents"], "categories": list(by_cat.values()), "cover": cover[:15], "dormant": dormant[:15],
             "dormant_count": len(dormant), "dormant_value_cents": sum(d["value_cents"] for d in dormant), "series": series, "moves": moves[:30]}

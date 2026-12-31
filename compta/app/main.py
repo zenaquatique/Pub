@@ -798,8 +798,12 @@ def stock_save(body: StockIn, uid: int = Auth):
 @app.delete("/api/stock/{item_id}")
 def stock_delete(item_id: int, uid: int = Auth):
     with db.db() as con:
+        row = con.execute("SELECT key,name FROM stock_items WHERE id=?", (item_id,)).fetchone()
+        if row:                              # masqué pour que la synchro du tableur ne le recrée pas
+            con.execute("INSERT OR REPLACE INTO stock_ignored(key,name) VALUES(?,?)", (row["key"], row["name"]))
         con.execute("DELETE FROM stock_items WHERE id=?", (item_id,))
         con.execute("DELETE FROM stock_history WHERE item_id=?", (item_id,))
+        con.execute("DELETE FROM stock_alerts WHERE item_id=?", (item_id,))
     return {"ok": True}
 
 
@@ -842,6 +846,13 @@ def stock_item_history(item_id: int, uid: int = Auth):
     if h is None:
         raise HTTPException(404, "Article introuvable")
     return h
+
+
+@app.delete("/api/stock/ignored/{key}")
+def stock_unignore(key: str, uid: int = Auth):
+    with db.db() as con:
+        con.execute("DELETE FROM stock_ignored WHERE key=?", (key,))
+    return {"ok": True}
 
 
 @app.get("/api/push/key")

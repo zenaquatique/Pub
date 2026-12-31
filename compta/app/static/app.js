@@ -717,7 +717,7 @@ async function pStock(el) {
       ${h.moves.length ? `<div class="tw"><table><tr><th>Jour</th><th class="n">Avant → après</th></tr>${h.moves.map(m => `<tr><td>${dt(m.day)}</td><td class="n ${m.delta < 0 ? "neg" : "pos"}">${m.from} → ${m.to} (${m.delta > 0 ? "+" : ""}${m.delta})</td></tr>`).join("")}</table></div>` : ""}`;
   }));
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = guard(async () => {
-    if (!confirm("Supprimer cet article du suivi ?")) return; await api("/stock/" + b.dataset.del, {method: "DELETE"}); rerender();
+    if (!confirm("Supprimer cet article du suivi ? Il ne sera pas recréé par la synchronisation du tableur (tu pourras le réafficher dans Réglages).")) return; await api("/stock/" + b.dataset.del, {method: "DELETE"}); rerender();
   }));
   el.querySelector("#ab").onclick = guard(async () => {
     await api("/stock", {method: "POST", json: {name: el.querySelector("#an").value, category: el.querySelector("#ac").value, qty: qn(el.querySelector("#aq").value), min_qty: qn(el.querySelector("#am").value)}});
@@ -754,9 +754,11 @@ async function pStockSet(el) {
     <div class="card"><h2>Ou coller le tableau</h2><p class="mut">Copie les lignes de ton tableur (avec la ligne d'en-têtes) et colle-les ici.</p>
     <textarea id="st" rows="6" style="width:100%" placeholder="Produit;Stock&#10;Egeria densa;12"></textarea>
     <p><button class="sec" id="si">Importer</button></p></div>
+    ${d.ignored.length ? `<div class="card"><h2>Articles masqués</h2><p class="mut" style="font-size:.85rem">Supprimés du suivi : la synchronisation du tableur les ignore.</p>${d.ignored.map(x => `<div class="row" style="justify-content:space-between;margin:.3rem 0"><span>${esc(x.name)}</span><button class="sec" data-unig="${esc(x.key)}">Réafficher</button></div>`).join("")}</div>` : ""}
     <div class="card"><h2>Rappels sur ton téléphone</h2><p class="mut">Deux types de notifications : une <b>dès qu'un article passe sous son seuil</b> (une seule fois par passage), et un <b>récapitulatif chaque samedi vers 9 h</b> de tout ce qu'il y a à recommander. À activer sur chaque appareil. Sur iPhone, l'application doit d'abord être ajoutée à l'écran d'accueil.</p>
       <p id="pst" class="mut"></p><p><button class="pri" id="pon">Activer sur cet appareil</button> <button class="sec" id="ptest">Envoyer un test</button> <button class="sec" id="poff">Désactiver ici</button></p></div>`;
   initPush(el);
+  el.querySelectorAll("[data-unig]").forEach(b => b.onclick = guard(async () => { await api("/stock/ignored/" + encodeURIComponent(b.dataset.unig), {method: "DELETE"}); toast("Réaffiché (visible à la prochaine synchro)"); pStockSet(el); }));
   el.querySelector("#ss").onclick = guard(async () => {
     await api("/stock/settings", {method: "PUT", json: {url: el.querySelector("#su").value, col_name: el.querySelector("#sn").value, col_qty: el.querySelector("#sq2").value}});
     toast("Enregistré"); pStockSet(el);

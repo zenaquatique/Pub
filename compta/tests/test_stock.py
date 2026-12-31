@@ -188,3 +188,19 @@ def test_push_subscribe_send_and_cleanup(sc, tmp_path, monkeypatch):
     stock.upsert(sc, [{"name": "Egeria", "qty": 1}], "manuel")
     assert push.check_crossings(sc, sender=fake2)["sent"] == 1 and len(sent) == 2           # nouveau passage : nouvelle notification
     assert push.weekly_message(sc)[0].startswith("À recommander cette semaine : 1 article")
+
+
+def test_deleted_item_is_not_recreated_and_negative_stock_does_not_skew(sc):
+    sc.execute("DELETE FROM stock_ignored")
+    stock.upsert(sc, [{"name": "Formation standard", "qty": -3}, {"name": "Egeria", "qty": 5}], "tableur")
+    sc.commit()
+    iid = sc.execute("SELECT id FROM stock_items WHERE name='Formation standard'").fetchone()["id"]
+    assert stock.dashboard(sc)["units"] == 5                                   # le -3 ne retranche plus rien
+    sc.commit()
+    main.stock_delete(iid, uid=1)
+    res = stock.upsert(sc, [{"name": "Formation standard", "qty": -4}, {"name": "Egeria", "qty": 6}], "tableur")
+    assert res == {"created": 0, "updated": 1}                                 # masqué : pas recréé
+    assert [x["name"] for x in stock.overview(sc)["ignored"]] == ["Formation standard"]
+    sc.commit()
+    main.stock_unignore("formation standard", uid=1)
+    assert stock.upsert(sc, [{"name": "Formation standard", "qty": 1}], "tableur")["created"] == 1

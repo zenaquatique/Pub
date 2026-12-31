@@ -128,8 +128,11 @@ def upsert(con, rows: list[dict], source: str) -> dict:
     """Met à jour les quantités ; ne touche ni aux seuils ni aux catégories que tu as réglés toi-même."""
     now = datetime.now().isoformat(timespec="seconds")
     created = updated = 0
+    hidden = {r["key"] for r in con.execute("SELECT key FROM stock_ignored")}
     for r in rows:
         key = norm(r["name"])
+        if key in hidden:                      # article supprimé du suivi : la synchro ne le recrée pas
+            continue
         cur = con.execute("SELECT * FROM stock_items WHERE key=?", (key,)).fetchone()
         if cur is None:
             con.execute("INSERT INTO stock_items(key,name,category,qty,min_qty,target_qty,unit,supplier,note,updated_at,source) "
@@ -269,7 +272,8 @@ def overview(con) -> dict:
     reorder = sorted([i for i in items if i["to_reorder"]], key=lambda i: (i["urgency"], i["name"].lower()))
     return {"items": items, "reorder": reorder, "reorder_count": len(reorder),
             "reorder_cost_cents": sum(i["suggested_cost_cents"] or 0 for i in reorder),
-            "categories": CATEGORIES, "conf": get_conf(con)}
+            "categories": CATEGORIES, "conf": get_conf(con),
+            "ignored": [dict(r) for r in con.execute("SELECT key,name FROM stock_ignored ORDER BY name COLLATE NOCASE")]}
 
 
 def sync_job():
@@ -353,11 +357,11 @@ def dashboard(con, days: int = 90, today: date | None = None) -> dict:
     ov = overview(con)
     items = ov["items"]
     sold = sales_by_item(con, days, today)
-    value = lambda i: (i["qty"] * i["unit_cost_cents"]) if i["unit_cost_cents"] else 0
+    value = lambda i: (max(i["qty"], 0) * i["unit_cost_cents"]) if i["unit_cost_cents"] else 0
     by_cat = {}
     for i in items:
         c = by_cat.setdefault(i["category"], {"label": CATEGORIES[i["category"]], "count": 0, "units": 0, "value_cents": 0, "out": 0})
-        c["count"] += 1; c["units"] += i["qty"]; c["value_cents"] += round(value(i)); c["out"] += 1 if i["qty"] <= 0 and sold.get(i["id"]) else 0
+        c["count"] += 1; c["units"] += max(i["qty"], 0); c["value_cents"] += round(value(i)); c["out"] += 1 if i["qty"] <= 0 and sold.get(i["id"]) else 0
     # couverture : combien de jours tient le stock au rythme des ventes récentes
     cover, dormant = [], []
     for i in items:
@@ -386,7 +390,7 @@ def dashboard(con, days: int = 90, today: date | None = None) -> dict:
             moves.append({"day": r["day"], "name": names[r["item_id"]], "from": _fmt(prev[1]), "to": _fmt(r["qty"]), "delta": _fmt(r["qty"] - prev[1])})
         last[r["item_id"]] = (r["day"], r["qty"])
     moves.sort(key=lambda m: (m["day"], m["name"]), reverse=True)
-    return {"items_count": len(items), "units": _fmt(sum(i["qty"] for i in items)), "value_cents": sum(round(value(i)) for i in items),
+    return {"items_count": len(items), "units": _fmt(sum(max(i["qty"], 0) for i in items)), "value_cents": sum(round(value(i)) for i in items),
             "unpriced": sum(1 for i in items if i["qty"] > 0 and not i["unit_cost_cents"]),
             "out_of_stock": sum(1 for i in items if i["qty"] <= 0 and sold.get(i["id"])), "reorder_count": ov["reorder_count"],
             "reorder_cost_cents": ov["reorder_cost_cents"], "categories": list(by_cat.values()), "cover": cover[:15], "dormant": dormant[:15],

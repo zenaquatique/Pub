@@ -138,3 +138,17 @@ def test_history_dashboard_and_moves(sc):
     assert d["cover"][0]["name"] == "Egeria densa" and d["cover"][0]["days"] == 40      # 4 en stock, 9 vendus en 90 j = 0,1 / j
     assert [x["name"] for x in d["dormant"]] == ["Dormeur"] and d["dormant_count"] == 1
     assert stock.dashboard(sc)["categories"]
+
+
+def test_item_history(sc):
+    from datetime import date, timedelta
+    sc.execute("DELETE FROM stock_history"); sc.execute("DELETE FROM orders"); sc.execute("DELETE FROM order_lines")
+    stock.upsert(sc, [{"name": "Egeria densa", "qty": 10}], "manuel")
+    iid = sc.execute("SELECT id FROM stock_items").fetchone()["id"]
+    sc.execute("DELETE FROM stock_history")
+    for n, q in ((3, 10), (2, 4), (0, 14)):
+        sc.execute("INSERT INTO stock_history VALUES(?,?,?)", ((date.today() - timedelta(days=n)).isoformat(), iid, q))
+    h = stock.item_history(sc, iid)
+    assert [p["qty"] for p in h["points"]] == [10, 4, 14]
+    assert [m["delta"] for m in h["moves"]] == [10, -6]            # le plus récent d'abord
+    assert stock.item_history(sc, 99999) is None

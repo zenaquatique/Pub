@@ -832,6 +832,15 @@ def stock_dashboard(uid: int = Auth):
         return stock.dashboard(con)
 
 
+@app.get("/api/stock/{item_id}/history")
+def stock_item_history(item_id: int, uid: int = Auth):
+    with db.db() as con:
+        h = stock.item_history(con, item_id)
+    if h is None:
+        raise HTTPException(404, "Article introuvable")
+    return h
+
+
 @app.get("/api/stock/suggest")
 def stock_suggest(weeks: float = 3, ratio: float = 1.5, uid: int = Auth):
     with db.db() as con:

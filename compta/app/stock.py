@@ -389,3 +389,18 @@ def dashboard(con, days: int = 90, today: date | None = None) -> dict:
             "out_of_stock": sum(1 for i in items if i["qty"] <= 0 and sold.get(i["id"])), "reorder_count": ov["reorder_count"],
             "reorder_cost_cents": ov["reorder_cost_cents"], "categories": list(by_cat.values()), "cover": cover[:15], "dormant": dormant[:15],
             "dormant_count": len(dormant), "dormant_value_cents": sum(d["value_cents"] for d in dormant), "series": series, "moves": moves[:30]}
+
+
+def item_history(con, item_id: int, days: int = 365) -> dict | None:
+    it = con.execute("SELECT id,name,qty,min_qty FROM stock_items WHERE id=?", (item_id,)).fetchone()
+    if not it:
+        return None
+    since = (date.today() - timedelta(days=days)).isoformat()
+    pts = [{"day": r["day"], "qty": _fmt(r["qty"])} for r in con.execute("SELECT day,qty FROM stock_history WHERE item_id=? AND day>=? ORDER BY day", (item_id, since))]
+    moves, prev = [], None
+    for p in pts:
+        if prev is not None and p["qty"] != prev:
+            moves.append({"day": p["day"], "from": prev, "to": p["qty"], "delta": _fmt(p["qty"] - prev)})
+        prev = p["qty"]
+    return {"id": it["id"], "name": it["name"], "qty": _fmt(it["qty"]), "min_qty": _fmt(it["min_qty"]), "points": pts, "moves": moves[::-1][:15],
+            "sold_90": _fmt(sales_by_item(con, 90).get(item_id, 0))}

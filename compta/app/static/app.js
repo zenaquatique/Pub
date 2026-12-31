@@ -637,6 +637,16 @@ async function pTreso(el) {
       <p class="mut" style="font-size:.85rem">Elle disparaît toute seule de cette liste quand le prélèvement de même montant apparaît dans ta banque. Les PDF de commande déposés dans Justificatifs et pas encore prélevés y figurent aussi.</p></div>`;
   $("#tm2").onchange = () => { el.dataset.m = $("#tm2").value || cur; pTreso(el); };
   el.querySelectorAll("tr.env").forEach(tr => tr.onclick = () => el.querySelectorAll(`tr.sub[data-p="${tr.dataset.k}"]`).forEach(r => r.hidden = !r.hidden));
+  el.querySelectorAll("[data-hist]").forEach(b => b.onclick = guard(async () => {
+    const box = el.querySelector(`.hist[data-for="${b.dataset.hist}"]`);
+    if (box.innerHTML) { box.innerHTML = ""; return; }
+    const h = await api(`/stock/${b.dataset.hist}/history`), dt = x => x.slice(8) + "/" + x.slice(5, 7);
+    box.innerHTML = `<h3 style="font-size:.95rem;margin:.5rem 0 .2rem">Évolution de « ${esc(h.name)} »</h3>
+      ${h.points.length < 2 ? '<p class="mut" style="font-size:.85rem">Pas encore assez d\'historique (une photo par jour minimum) : la courbe se dessinera dès que ce stock aura été relevé deux jours différents.</p>' : ""}
+      ${lineSvg(h.points.map(p => ({day: p.day, v: p.qty})), "#0b6e8a", v => Math.round(v * 10) / 10)}
+      <p class="mut" style="font-size:.85rem">Stock ${h.qty}${h.min_qty ? " · seuil " + h.min_qty : ""} · ${h.sold_90} vendu(s) sur 90 jours.</p>
+      ${h.moves.length ? `<div class="tw"><table><tr><th>Jour</th><th class="n">Avant → après</th></tr>${h.moves.map(m => `<tr><td>${dt(m.day)}</td><td class="n ${m.delta < 0 ? "neg" : "pos"}">${m.from} → ${m.to} (${m.delta > 0 ? "+" : ""}${m.delta})</td></tr>`).join("")}</table></div>` : ""}`;
+  }));
   el.querySelectorAll("[data-del]").forEach(b => b.onclick = guard(async () => { await api("/planned/" + b.dataset.del, {method: "DELETE"}); pTreso(el); }));
   $("#pb").onclick = guard(async () => {
     const euros = parseFloat($("#pa").value.replace(",", "."));
@@ -679,7 +689,7 @@ async function pStock(el) {
       <label style="margin:.2rem">Quantité cible<br><input data-f="target_qty" value="${i.target_qty || ""}" placeholder="0" size="4" inputmode="decimal"></label>
       <label style="margin:.2rem">Fournisseur<br><input data-f="supplier" value="${esc(i.supplier)}" size="12"></label>
       <label style="margin:.2rem">Note<br><input data-f="note" value="${esc(i.note)}" size="14"></label>
-      <button class="sec" data-del="${i.id}">Supprimer</button></div>
+      <button class="sec" data-hist="${i.id}">📈 Courbe</button><button class="sec" data-del="${i.id}">Supprimer</button></div><div class="hist" data-for="${i.id}"></div>
       <p class="mut" style="font-size:.8rem;margin:.2rem">${i.unit_cost_cents ? "Coût d'achat connu : " + eur(i.unit_cost_cents) + " l'unité. " : ""}Mis à jour ${i.updated_at ? esc(i.updated_at.replace("T", " ")) : "?"} (${esc(i.source)}).</p></div></div>`;
   el.innerHTML = `${d.reorder_count ? `<div class="alert warning"><b>${d.reorder_count} article(s) à recommander</b> — <a href="#reorder">voir la liste</a></div>` : ""}
     <div class="card"><div class="row" style="flex-wrap:wrap">

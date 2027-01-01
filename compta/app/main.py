@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from . import version, health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv, push, stock
+from . import version, health, shipping, profit, products, treasury, bank, config, db, fiscal, jobs, receipts, reports, security, shopify, shopify_csv, push, stock, export
 
 STATIC = config.BASE_DIR / "app" / "static"
 MAX_BANK = 10 * 1024 * 1024
@@ -908,6 +908,61 @@ def stock_import(body: StockText, uid: int = Auth):
             raise HTTPException(400, str(e))
     push.check_job()
     return res
+
+
+# ---------- Export Excel / Google Sheet ----------
+class ExportSheet(BaseModel):
+    sheet: str = ""
+    tab: str = "info marketing"
+
+
+class ExportKey(BaseModel):
+    json_key: str
+
+
+@app.get("/api/export")
+def export_conf(uid: int = Auth):
+    with db.db() as con:
+        return export.get_conf(con)
+
+
+@app.put("/api/export/settings")
+def export_settings(body: ExportSheet, uid: int = Auth):
+    s = body.sheet.strip()
+    if s and not export.sheet_id(s):
+        raise HTTPException(400, "Lien ou identifiant de Google Sheet invalide")
+    with db.db() as con:
+        export._set(con, "export_sheet", export.sheet_id(s))
+        export._set(con, "export_tab", (body.tab or export.DEFAULT_TAB).strip()[:90].replace("'", ""))
+    return {"ok": True}
+
+
+@app.put("/api/export/key")
+def export_key(body: ExportKey, uid: int = Auth):
+    try:
+        return {"email": export.save_key(body.json_key)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/export/key")
+def export_key_delete(uid: int = Auth):
+    export.delete_key()
+    return {"ok": True}
+
+
+@app.post("/api/export/run")
+def export_run(uid: int = Auth):
+    with db.db() as con:
+        return export.run(con)
+
+
+@app.get("/api/export/download")
+def export_download(uid: int = Auth):
+    with db.db() as con:
+        data = export.to_xlsx(export.build_tables(con))
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="zenaquatique.xlsx"'})
 
 
 # ---------- Réglages ----------

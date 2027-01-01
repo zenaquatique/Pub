@@ -509,6 +509,7 @@ async function pSet(el) {
   $("#tk").onclick = guard(async () => { const r = await api("/tokens", {method: "POST", json: {label: "Lecture seule"}});
     $("#tkr").innerHTML = `<div class="alert warning"><b>Copie ce jeton maintenant : il ne sera plus jamais affiché.</b><br><input readonly value="${esc(r.token)}" style="width:100%" onclick="this.select()">
       <p class="mut">Ne le colle pas dans une conversation : donne-le uniquement via le formulaire sécurisé qu'on t'indique. Valable jusqu'au ${dfr(r.expires_at.slice(0, 10))}.</p></div>`; });
+  el.insertAdjacentHTML("beforeend", '<div class="card" id="expc"></div>'); renderExport(el.querySelector("#expc"));
   el.querySelectorAll("[data-tr]").forEach(b => b.onclick = guard(async () => { if (!confirm("Révoquer ce jeton ?")) return; await api("/tokens/" + b.dataset.tr, {method: "DELETE"}); pSet(el); }));
   $("#ss").onclick = guard(async () => { const o = {}; el.querySelectorAll("[data-k]").forEach(i => o[i.dataset.k] = i.value);
     await api("/settings", {method: "PUT", json: o}); toast("Réglages enregistrés"); });
@@ -854,4 +855,34 @@ async function initPush(el) {
   });
   off.onclick = guard(async () => { const s = await reg.pushManager.getSubscription(); if (s) { await api("/push/unsubscribe", {method: "POST", json: {endpoint: s.endpoint}}); await s.unsubscribe(); } toast("Désactivées"); initPush(el); });
   test.onclick = guard(async () => { const r = await api("/push/test", {method: "POST"}); toast(r.sent ? "Test envoyé" : "Envoi impossible : " + ((r.errors || [])[0] || (r.removed ? "cet appareil n'était plus valide, réactive-le" : "raison inconnue"))); });
+}
+
+
+async function renderExport(c) {
+  const x = await api("/export");
+  c.innerHTML = `<h2>Export Excel et Google Sheet (chaque jour à 7 h)</h2>
+    <p class="mut">Ventes par produit et par mois, coûts d'achat, prix de vente, marges, stocks et mouvements de stock, mis à jour tout seuls chaque matin. Sans noms de clients ni lignes bancaires.</p>
+    <p class="${x.last_at ? (x.last_ok ? "pos" : "neg") : "mut"}" style="font-size:.9rem">${x.last_at ? `Dernière mise à jour : ${esc(x.last_at.replace("T", " ").slice(0, 16))} — ${esc(x.last_msg)}` : "Jamais exécuté."}</p>
+    <p><button class="pri" id="xr">Mettre à jour maintenant</button> <a class="btn" href="/api/export/download">Télécharger l'Excel</a></p>
+    <h3 style="font-size:1rem;margin:1rem 0 .3rem">Google Sheet</h3>
+    <label>Lien du Google Sheet</label><input id="xs" value="${x.sheet ? "https://docs.google.com/spreadsheets/d/" + esc(x.sheet) + "/edit" : ""}" placeholder="https://docs.google.com/spreadsheets/d/…/edit" style="width:100%">
+    <label>Nom de l'onglet où écrire</label><input id="xt" value="${esc(x.tab)}" style="width:100%">
+    <p class="mut" style="font-size:.85rem">Seul cet onglet est effacé et réécrit chaque jour. Tes autres onglets ne sont jamais touchés.</p>
+    <p><button class="sec" id="xsv">Enregistrer</button> ${x.stock_sheet && x.stock_sheet !== x.sheet ? '<button class="sec" id="xsame">Utiliser le même Google Sheet que le stock</button>' : ""}</p>
+    <p class="${x.has_key ? "pos" : "mut"}" style="font-size:.9rem">${x.has_key ? `✅ Clé enregistrée. Partage ton Google Sheet en <b>Éditeur</b> avec : <b>${esc(x.email)}</b>` : "Aucune clé enregistrée : l'Excel est créé, mais le Google Sheet ne peut pas être mis à jour."}</p>
+    <details ${x.has_key ? "" : "open"}><summary>${x.has_key ? "Remplacer ou retirer la clé" : "Comment connecter ton Google Sheet"}</summary>
+      <ol class="mut" style="font-size:.9rem;padding-left:1.2rem"><li>Sur <b>console.cloud.google.com</b> : crée un projet, puis <b>Bibliothèque d'API › Google Sheets API › Activer</b>.</li>
+        <li><b>IAM et administration › Comptes de service › Créer</b> (un nom au choix, aucun rôle nécessaire).</li>
+        <li>Ouvre ce compte › <b>Clés › Ajouter une clé › JSON</b> : un fichier est téléchargé.</li>
+        <li>Ouvre ce fichier (Bloc-notes), copie tout son contenu et colle-le ci-dessous, ici uniquement (jamais dans un chat).</li>
+        <li>Dans ton Google Sheet : <b>Partager</b> › colle l'adresse e-mail du compte de service › <b>Éditeur</b>.</li></ol>
+      <textarea id="xk" rows="4" style="width:100%" placeholder='{"type": "service_account", …}' autocomplete="off"></textarea>
+      <p><button class="sec" id="xkv">Enregistrer la clé</button> ${x.has_key ? '<button class="sec" id="xkd">Retirer la clé</button>' : ""}</p>
+      <p class="mut" style="font-size:.85rem">La clé reste sur ton serveur et n'est plus jamais affichée.</p></details>`;
+  c.querySelector("#xr").onclick = guard(async () => { const r = await api("/export/run", {method: "POST"}); toast(r.ok ? "Export terminé" : "Export incomplet"); renderExport(c); });
+  c.querySelector("#xsv").onclick = guard(async () => { await api("/export/settings", {method: "PUT", json: {sheet: c.querySelector("#xs").value, tab: c.querySelector("#xt").value}}); toast("Enregistré"); renderExport(c); });
+  c.querySelector("#xkv").onclick = guard(async () => { const v = c.querySelector("#xk").value; if (!v.trim()) return toast("Colle le contenu du fichier JSON");
+    const r = await api("/export/key", {method: "PUT", json: {json_key: v}}); c.querySelector("#xk").value = ""; toast("Clé enregistrée"); renderExport(c); });
+  const same = c.querySelector("#xsame"); if (same) same.onclick = guard(async () => { await api("/export/settings", {method: "PUT", json: {sheet: x.stock_sheet, tab: c.querySelector("#xt").value}}); toast("Lien repris du stock"); renderExport(c); });
+  const d = c.querySelector("#xkd"); if (d) d.onclick = guard(async () => { if (!confirm("Retirer la clé du serveur ?")) return; await api("/export/key", {method: "DELETE"}); renderExport(c); });
 }

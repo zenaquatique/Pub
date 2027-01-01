@@ -103,6 +103,8 @@ def test_push_google_with_fake_server_and_clear_errors(con):
 
 
 def test_run_writes_excel_and_records_status(con):
+    res0 = export.run(con)                                 # aucun lien : le message le dit clairement
+    assert "aucun lien" in res0["message"]
     con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('export_sheet','1abcDEF_ghiJKLmnop-QRST12345')")
     con.commit()
     res = export.run(con)                                  # lien présent mais pas de clé : Excel quand même, message clair

@@ -314,7 +314,7 @@ def run(con, push: bool = True) -> dict:
     tables = build_tables(con)
     EXPORT_DIR.mkdir(parents=True, exist_ok=True)
     XLSX_FILE.write_bytes(to_xlsx(tables))
-    msg, ok = f"Excel prêt ({sum(len(t['rows']) for t in tables)} lignes)", True
+    msg, ok = f"Excel prêt ({sum(len(t['rows']) for t in tables)} lignes) — aucun lien de Google Sheet enregistré : colle le lien, touche « Enregistrer », puis relance.", True
     conf = get_conf(con)
     if push and conf["sheet"] and conf["has_key"]:
         try:

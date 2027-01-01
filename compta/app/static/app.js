@@ -879,7 +879,9 @@ async function renderExport(c) {
       <textarea id="xk" rows="4" style="width:100%" placeholder='{"type": "service_account", …}' autocomplete="off"></textarea>
       <p><button class="sec" id="xkv">Enregistrer la clé</button> ${x.has_key ? '<button class="sec" id="xkd">Retirer la clé</button>' : ""}</p>
       <p class="mut" style="font-size:.85rem">La clé reste sur ton serveur et n'est plus jamais affichée.</p></details>`;
-  c.querySelector("#xr").onclick = guard(async () => { const r = await api("/export/run", {method: "POST"}); toast(r.ok ? "Export terminé" : "Export incomplet"); renderExport(c); });
+  c.querySelector("#xr").onclick = guard(async () => {
+    await api("/export/settings", {method: "PUT", json: {sheet: c.querySelector("#xs").value, tab: c.querySelector("#xt").value}});   // enregistre d'abord ce qui est tapé
+    const r = await api("/export/run", {method: "POST"}); toast(r.ok ? "Export terminé" : "Export incomplet"); renderExport(c); });
   c.querySelector("#xsv").onclick = guard(async () => { await api("/export/settings", {method: "PUT", json: {sheet: c.querySelector("#xs").value, tab: c.querySelector("#xt").value}}); toast("Enregistré"); renderExport(c); });
   c.querySelector("#xkv").onclick = guard(async () => { const v = c.querySelector("#xk").value; if (!v.trim()) return toast("Colle le contenu du fichier JSON");
     const r = await api("/export/key", {method: "PUT", json: {json_key: v}}); c.querySelector("#xk").value = ""; toast("Clé enregistrée"); renderExport(c); });

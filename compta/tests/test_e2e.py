@@ -67,7 +67,7 @@ def test_full_flow(monkeypatch):
     assert up[0]["parsed_by"] == "gemini" and up[0]["tx_id"]
     assert cl.get(f"/api/receipts/{up[0]['id']}/file").headers["content-type"] == "application/pdf"
     # 4. Chiffres : le virement Shopify n'est pas compté deux fois
-    d = cl.get("/api/dashboard").json()
+    d = cl.get("/api/dashboard?year=2026").json()
     assert d["year"]["months"][0]["ca"] == 123456 and d["year"]["months"][1]["ca"] == 8050
     assert d["year"]["months"][0]["other_income"] == 0
     m = cl.get("/api/month?ym=2026-01").json()

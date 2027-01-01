@@ -54,7 +54,7 @@ def build_tables(con, today: date | None = None) -> list[dict]:
     lines, orders_t, monthly = [], [], []
     agg: dict[str, dict] = {}                    # produit -> cumuls
     by_month: dict[str, dict[str, int]] = {}     # produit -> {AAAA-MM: unités}
-    d30, d90, y0 = (today - timedelta(days=30)).isoformat(), (today - timedelta(days=90)).isoformat(), f"{today.year}-01-01"
+    d30, d90, y0 = (today - timedelta(days=30)).isoformat(), (today - timedelta(days=90)).isoformat(), (today - timedelta(days=365)).isoformat()
     for y in _years(con):
         for m in range(1, 13):
             if date(y, m, 1) > today:
@@ -64,7 +64,7 @@ def build_tables(con, today: date | None = None) -> list[dict]:
                 continue
             ms = fiscal.month_summary(con, y, m)
             monthly.append([mp["month"], mp["count"], eur(mp["revenue_cents"]), eur(mp["cogs_cents"]), eur(mp["gross_margin_cents"]),
-                            mp["gross_margin_cents"] / mp["revenue_cents"] * 100 if mp["revenue_cents"] else None,
+                            round(mp["gross_margin_cents"] / mp["revenue_cents"] * 100, 1) if mp["revenue_cents"] else None,
                             eur(mp["pub_month_cents"]), eur(mp["fixed_cents"]), eur(ms["prelevements_total"]), eur(mp["net_cents"]),
                             eur(mp["full_net_cents"]), mp["full_net_pct"]])
             for o in mp["orders"]:
@@ -140,8 +140,8 @@ def build_tables(con, today: date | None = None) -> list[dict]:
     return [
         {"name": "Infos", "header": H("Information", "Valeur"), "rows": info},
         {"name": "Produits", "header": H("Produit", "Alias", "Coût d'achat unité €", "Prix de vente €", "Marge unité €", "Marge unité %", "Stock actuel",
-                                         "Vendus 30 j", "Vendus 90 j", f"Vendus {today.year}", "Vendus total", f"CA {today.year} €", f"Coût {today.year} €",
-                                         f"Marge {today.year} €", "CA total €", "Marge totale €"), "rows": prod_t},
+                                         "Vendus 30 j", "Vendus 90 j", "Vendus 12 mois", "Vendus total", "CA 12 mois €", "Coût 12 mois €",
+                                         "Marge 12 mois €", "CA total €", "Marge totale €"), "rows": prod_t},
         {"name": "Ventes par mois", "header": H("Produit", *months, "Total"), "rows": sales_t},
         {"name": "Résumé mensuel", "header": H("Mois", "Commandes", "CA €", "Coût produits €", "Marge brute €", "Marge brute %", "Pub €", "Frais fixes €",
                                                  "URSSAF + impôt €", "Net des commandes €", "Net après frais fixes €", "Net %"), "rows": monthly},
@@ -173,9 +173,13 @@ def to_xlsx(tables: list[dict]) -> bytes:
             for c in row:
                 if isinstance(c.value, str):
                     c.data_type = "s"            # un texte qui commence par « = » ne devient jamais une formule
+                elif isinstance(c.value, (int, float)):
+                    k = kind(t["header"][c.column - 1]) if c.column - 1 < len(t["header"]) else "num"
+                    if k != "num":
+                        c.number_format = EUR_FMT if k == "eur" else PCT_FMT
         ws.freeze_panes = "A2"
         for i, h in enumerate(t["header"], 1):
-            ws.column_dimensions[ws.cell(1, i).column_letter].width = min(max(len(str(h)) + 2, 12), 45)
+            ws.column_dimensions[ws.cell(1, i).column_letter].width = 34 if i == 1 else min(max(len(str(h)) + 2, 13), 30)
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
@@ -240,6 +244,14 @@ ORDER = ["Infos", "Résumé mensuel", "Produits", "Stock", "Ventes par mois", "M
 DEFAULT_TAB = "info marketing"
 
 
+EUR_FMT, PCT_FMT = '#,##0.00" €"', '0.0"%"'
+
+
+def kind(header) -> str:
+    h = str(header)
+    return "eur" if "€" in h else "pct" if "%" in h else "num"
+
+
 def combine(tables: list[dict]) -> tuple[list[list], list[int], list[int]]:
     """Tous les tableaux empilés dans un seul onglet : titre, en-têtes, lignes, ligne vide (les plus courts d'abord)."""
     by = {t["name"]: t for t in tables}
@@ -251,6 +263,32 @@ def combine(tables: list[dict]) -> tuple[list[list], list[int], list[int]]:
         grid.extend(t["rows"])
         grid.append([])
     return grid, titles, heads
+
+
+def format_requests(sh: int, tables: list[dict], grid: list, titles: list[int], heads: list[int]) -> list[dict]:
+    """Mise en forme de l'onglet : titres de sections colorés, en-têtes en gras, euros et pourcentages lisibles, colonnes assez larges."""
+    by = {t["name"]: t for t in tables}
+    seq = [by[n] for n in ORDER if n in by] + [t for t in tables if t["name"] not in ORDER]
+    rng = lambda r0, r1, c0=0, c1=26: {"sheetId": sh, "startRowIndex": r0, "endRowIndex": r1, "startColumnIndex": c0, "endColumnIndex": c1}
+    req = [{"repeatCell": {"range": {"sheetId": sh}, "cell": {}, "fields": "userEnteredFormat"}}]           # repart d'une feuille propre
+    for t, ti, hi in zip(seq, titles, heads):
+        n = max(len(t["header"]), 6)
+        req.append({"repeatCell": {"range": rng(ti, ti + 1, 0, n), "cell": {"userEnteredFormat": {
+            "backgroundColor": {"red": 0.04, "green": 0.43, "blue": 0.54}, "textFormat": {"bold": True, "fontSize": 12, "foregroundColor": {"red": 1, "green": 1, "blue": 1}}}},
+            "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
+        req.append({"repeatCell": {"range": rng(hi, hi + 1, 0, len(t["header"])), "cell": {"userEnteredFormat": {
+            "backgroundColor": {"red": 0.88, "green": 0.93, "blue": 0.95}, "textFormat": {"bold": True}, "wrapStrategy": "WRAP", "verticalAlignment": "BOTTOM"}},
+            "fields": "userEnteredFormat(backgroundColor,textFormat,wrapStrategy,verticalAlignment)"}})
+        first, last = hi + 1, hi + len(t["rows"])
+        if t["rows"]:
+            for j, h in enumerate(t["header"]):
+                k = kind(h)
+                if k in ("eur", "pct"):
+                    req.append({"repeatCell": {"range": rng(first, last + 1, j, j + 1), "cell": {"userEnteredFormat": {
+                        "numberFormat": {"type": "NUMBER", "pattern": EUR_FMT if k == "eur" else PCT_FMT}}}, "fields": "userEnteredFormat.numberFormat"}})
+    req.append({"updateDimensionProperties": {"range": {"sheetId": sh, "dimension": "COLUMNS", "startIndex": 0, "endIndex": 1}, "properties": {"pixelSize": 270}, "fields": "pixelSize"}})
+    req.append({"updateDimensionProperties": {"range": {"sheetId": sh, "dimension": "COLUMNS", "startIndex": 1, "endIndex": 20}, "properties": {"pixelSize": 125}, "fields": "pixelSize"}})
+    return req
 
 
 def push_google(tables: list[dict], spreadsheet: str, client: httpx.Client | None = None, tab: str = DEFAULT_TAB) -> dict:
@@ -289,8 +327,7 @@ def push_google(tables: list[dict], spreadsheet: str, client: httpx.Client | Non
             if r.status_code != 200:
                 raise RuntimeError(_explain(r, key["client_email"]))
         sh = have[tab]
-        fmt = [{"repeatCell": {"range": {"sheetId": sh, "startRowIndex": n, "endRowIndex": n + 1}, "cell": {"userEnteredFormat": {"textFormat": {"bold": True}}},
-                               "fields": "userEnteredFormat.textFormat.bold"}} for n in titles + heads]
+        fmt = format_requests(sh, tables, grid, titles, heads)
         client.post(base + ":batchUpdate", json={"requests": fmt}, headers=hdr)      # mise en forme : facultative
         return {"tab": tab, "tables": len(tables), "cells": sum(len(x) for x in grid)}
     finally:

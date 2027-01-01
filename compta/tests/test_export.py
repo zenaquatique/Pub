@@ -137,3 +137,18 @@ def test_all_tables_stacked_in_one_tab(con):
     assert all(grid[h] for h in heads) and len(grid) == sum(len(t["rows"]) + 3 for t in tables)
     with pytest.raises(ValueError):
         export.push_google(tables, "1abcDEF_ghiJKLmnop-QRST12345", httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200))), tab="it's")
+
+
+def test_google_formatting_requests_and_rounded_percentages(con):
+    tables = export.build_tables(con, date(2027, 1, 1))
+    grid, titles, heads = export.combine(tables)
+    req = export.format_requests(7, tables, grid, titles, heads)
+    patterns = {r["repeatCell"]["cell"]["userEnteredFormat"]["numberFormat"]["pattern"] for r in req
+                if "repeatCell" in r and "numberFormat" in r["repeatCell"]["cell"].get("userEnteredFormat", {})}
+    assert patterns == {export.EUR_FMT, export.PCT_FMT} and any("updateDimensionProperties" in r for r in req)
+    assert req[0]["repeatCell"]["fields"] == "userEnteredFormat"                     # repart d'une feuille propre chaque jour
+    monthly = {t["name"]: t for t in tables}["Résumé mensuel"]
+    for row in monthly["rows"]:
+        assert row[5] is None or round(row[5], 1) == row[5]                          # plus de 74,42826009 %
+    assert "Vendus 12 mois" in {t["name"]: t for t in tables}["Produits"]["header"]
+    assert export.kind("Marge brute %") == "pct" and export.kind("CA €") == "eur" and export.kind("Stock") == "num"

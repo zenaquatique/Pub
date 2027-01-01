@@ -74,12 +74,14 @@ def test_key_validation_and_storage(con):
 
 def test_push_google_with_fake_server_and_clear_errors(con):
     export.save_key(_key())
-    calls, cleared = [], []
+    calls, cleared, grids = [], [], []
 
     def handler(req: httpx.Request):
         calls.append((req.method, req.url.path))
         if req.url.path.endswith("values:batchClear"):
             cleared.extend(json.loads(req.content)["ranges"])
+        if req.url.path.endswith(":batchUpdate") and b"updateSheetProperties" in req.content:
+            grids.append(json.loads(req.content)["requests"][0]["updateSheetProperties"]["properties"]["gridProperties"])
         if req.url.host == "oauth2.googleapis.com":
             return httpx.Response(200, json={"access_token": "tok"})
         assert req.headers["authorization"] == "Bearer tok"
@@ -92,6 +94,7 @@ def test_push_google_with_fake_server_and_clear_errors(con):
     tables = export.build_tables(con, date(2027, 1, 1))
     res = export.push_google(tables, "1abcDEF_ghiJKLmnop-QRST12345", httpx.Client(transport=httpx.MockTransport(handler)))
     assert res["tab"] == "info marketing" and res["tables"] == len(tables)
+    assert grids and grids[0]["rowCount"] >= len(export.combine(tables)[0]) + 50         # l'onglet est agrandi avant d'écrire (erreur Google A4001)
     assert cleared == ["'info marketing'"]                                           # seul cet onglet est effacé : les autres ne sont jamais touchés
     assert any(p.endswith("values:batchUpdate") for _, p in calls)
 

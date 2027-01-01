@@ -318,6 +318,12 @@ def push_google(tables: list[dict], spreadsheet: str, client: httpx.Client | Non
                 raise RuntimeError(_explain(r, key["client_email"]))
             have[tab] = r.json()["replies"][0]["addSheet"]["properties"]["sheetId"]
         grid, titles, heads = combine(tables)
+        cols = max(len(row) for row in grid)
+        r = client.post(base + ":batchUpdate", headers=hdr, json={"requests": [{"updateSheetProperties": {      # agrandit l'onglet : il n'a que 1 000 lignes au départ
+            "properties": {"sheetId": have[tab], "gridProperties": {"rowCount": len(grid) + 50, "columnCount": max(cols, 20)}},
+            "fields": "gridProperties(rowCount,columnCount)"}}]})
+        if r.status_code != 200:
+            raise RuntimeError(_explain(r, key["client_email"]))
         r = client.post(base + "/values:batchClear", json={"ranges": [f"'{tab}'"]}, headers=hdr)      # uniquement cet onglet
         if r.status_code != 200:
             raise RuntimeError(_explain(r, key["client_email"]))

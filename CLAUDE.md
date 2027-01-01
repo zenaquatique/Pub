@@ -33,6 +33,16 @@ This repository is Owen's Obsidian vault (business notes for ZenAquatique) plus 
   repo's CI (there isn't one). VAPID keys for Web Push: the public one lives
   in `docs/js/config.js` (safe, public by design); the private one is a
   Supabase Edge Function secret only — never commit it to this repo.
+- `compta/` — **Compta ZenAquatique**, système de comptabilité automatique
+  micro-entreprise (vente de marchandises, franchise de TVA, versement
+  libératoire, URSSAF mensuelle). Python/FastAPI + SQLite + PWA vanilla,
+  hébergé sur le serveur Contabo d'Owen via Docker Compose + Caddy (HTTPS).
+  Import mensuel du CSV Banque Populaire, sync Shopify (API Admin), justificatifs
+  PDF lus par Gemini, bilans PDF auto le 1er du mois / 1er janvier, auth
+  email + mot de passe + 2FA. Montants en centimes. Taux/seuils = réglages
+  (à revérifier chaque année). Onglet Dépôt (tous les envois de fichiers au même endroit : relevés, Shopify, frais de port, justificatifs). Onglets Mois/Trésorerie (budget par enveloppe en % du CA)/URSSAF/Rentabilité (par commande : coûts produits dans `products`, lignes de commande dans `order_lines`, import CSV commandes ou API). Menu d'accueil (Comptabilité / Gestion des stocks) ; stocks : table `stock_items` lue depuis un tableur CSV (`compta/app/stock.py`, onglets Suivi / À recommander / Source). Tests : `cd compta && python -m pytest`.
+  Voir `compta/README.md` et `compta/DEPLOY.md`. Ne jamais commiter `.env`
+  (jeton Shopify, clé Gemini).
 - Everything else (`Contexte/`, `Projets/`, `Calendrier Publication/`, `Mémoire Agent/`, `Scripts/`, `Analyse Marché/`, `Références/`) is Markdown notes, not code.
 
 Update this file as the project grows to document build commands, test runners, and architecture decisions.
@@ -42,3 +52,18 @@ quand tu as besoin de comprendre le code, les docs, ou les fichiers de ce projet
 1. TOUJOURS interroger le graph de connaissance en premier : '/graphify query "ta question"'
 2. Ne lire les fichiers bruts que si je dit explicitement "lis le fichier" ou "regarde le fichier brut"
 3. Utiliser 'graphify-out/wiki/index.md' comme point d'entrée pour naviguer dans la structure
+
+## - Mise à jour du serveur (consigne d'Owen)
+À CHAQUE livraison qui touche `compta/`, donner à Owen exactement ces deux blocs de code, l'un après l'autre,
+sans les reformuler, pour qu'il les copie-colle (le 1er le connecte, le 2e se tape une fois connecté) :
+
+```bash
+ssh root@31.220.95.115
+```
+
+```bash
+cd /opt/pub && git pull origin claude/keen-goldberg-b5po1h && cd compta && docker compose up -d --build --force-recreate app
+```
+
+Puis lui dire de fermer/rouvrir la web app et de vérifier le numéro de version affiché en haut (`compta/app/version.py`,
+à incrémenter à chaque livraison). Ce dépôt doit rester privé : ce bloc contient l'adresse du serveur.
